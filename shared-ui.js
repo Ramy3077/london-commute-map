@@ -3,7 +3,7 @@
 // wording comes from shared.js; this file only draws.
 import {
   CAP, coverage, duration, explain, isTime, MAX_DAYS, MAX_PEOPLE, MAX_PINS, rankAreas,
-  sharedHash, splitText, tradeText,
+  sharedHash, splitText, strayText, tradeText,
 } from "./shared.js";
 
 const NAMES = ["A", "B", "C"];
@@ -265,6 +265,7 @@ export function createShared(ctx) {
   function notes(a) {
     const out = [];
     if (a.unbeaten) out.push(drawn.length > 2 ? "Nowhere is quicker for all of you" : "Nowhere is quicker for both of you");
+    if (BASE.districts[a.code].stray) out.push(strayText(BASE.districts[a.code].stray));
     if (partial[a.code]) out.push("Only part of this district is on the map");
     a.shares.forEach((s, i) => { if (ctx.state.route === "direct" && s < PATCHY) out.push(`Direct for ${NAMES[i]} from only ${Math.round(s * 100)}% of the area`); });
     return out.length ? `<div class="badges">${out.map(t => `<span class="badge">${t}</span>`).join("")}</div>` : "";

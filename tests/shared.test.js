@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   areaCode, coverage, duration, explain, FAIR_SLACK, parseShared, rankAreas, score,
-  sharedHash, splitText, tradeText,
+  sharedHash, splitText, strayText, tradeText,
 } from "../shared.js";
 
 const area = (code, ...times) => ({ code, name: code, times });
@@ -171,6 +171,11 @@ test("coverage compares sampled hexes with the outline, minus holes", () => {
   assert.equal(coverage([sq(1)], [[sq(2), sq(1)]]), 1 / 3);
   assert.equal(coverage([sq(3)], [[sq(2)]]), 1);
   assert.equal(coverage([sq(1)], undefined), 1);
+});
+
+test("a district whose sample points are in doubt says how many", () => {
+  assert.equal(strayText([3, 8]), "Less certain: 3 of 8 sample points lie outside this outline");
+  assert.equal(strayText(undefined), "");
 });
 
 // ---------- the data that ships ----------

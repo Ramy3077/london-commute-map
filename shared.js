@@ -32,6 +32,11 @@ export function coverage(rings, boundary) {
   return outline > 0 ? Math.min(1, rings.reduce((s, r) => s + ringArea(r), 0) / outline) : 1;
 }
 
+// A district's postcode lookup and its outline come from different sources.
+// build.py records [strays, total] where they disagree about many sample points.
+export const strayText = stray =>
+  (stray ? `Less certain: ${stray[0]} of ${stray[1]} sample points lie outside this outline` : "");
+
 // ---------- scoring ----------
 
 export const isTime = t => typeof t === "number" && Number.isFinite(t) && t >= 0 && t < 999;

@@ -1,6 +1,10 @@
 """Tests for the pure parts of build.py: no network, no TfL key."""
 
+import json
+from pathlib import Path
+
 import h3
+from shapely.geometry import Point, Polygon
 
 import build
 
@@ -118,3 +122,28 @@ def test_outcode_does_not_swallow_the_sector_digit():
 def test_outcode_accepts_bare_districts_and_rejects_junk():
     assert [build.outcode(p) for p in ("E4", "EC1A", "nw10", "", "London", "E4 9", "E49AB")] == \
         ["E4", "EC1A", "NW10", "", "", "E4", "E4"]
+
+
+# ---------- sample points outside their district ----------
+
+SQUARE = [[[[51.50, -0.10], [51.52, -0.10], [51.52, -0.07], [51.50, -0.07]]]]
+
+
+def test_stray_points_ignores_edges_and_small_shares():
+    inside, edge, far = (51.51, -0.08), (51.51, -0.067), (51.55, -0.08)
+    assert build.stray_points([inside, edge], SQUARE) is None
+    assert build.stray_points([inside] * 4 + [far], SQUARE) is None
+    assert build.stray_points([inside] * 3 + [far], SQUARE) == [1, 4]
+
+
+def test_shipped_data_flags_every_district_with_many_strays():
+    base = json.loads((Path(build.__file__).parent / "data/base.json").read_text())
+    centres = [h3.cell_to_latlng(c) for c in build.cells_in_bbox(base["bbox"])]
+    flags = {}
+    for code, d in base["districts"].items():
+        rings = [Polygon(r) for r in d["rings"]]
+        points = [p for p in centres if any(r.contains(Point(p[1], p[0])) for r in rings)]
+        if code in base["boundaries"]:
+            flags[code] = build.stray_points(points, base["boundaries"][code])
+    assert {c: f for c, f in flags.items() if f} == \
+        {c: d["stray"] for c, d in base["districts"].items() if "stray" in d}

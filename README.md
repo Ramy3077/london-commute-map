@@ -43,7 +43,8 @@ Pick **Living together**, choose a destination for each of two or three people, 
 - **One number per district.** The data that ships has a median time per postcode district, not per street, so shared mode colours whole districts. Times vary inside a district, so check the exact address.
 - **The way home is assumed to take as long as the way in.** Only a 09:00 arrival is sampled.
 - **Unsampled areas are left clear.** Small City and West End districts with no hex centre in them have no time. Districts cut off by the edge of the map are shaded only where they were sampled, and say so.
-- **Some district labels are postcode sectors.** The shipped data has 28 codes such as `E49`, which are really sector `E4 9`. The page now labels them that way and searches listings for `E4`. The same bug put a few hexes in the wrong district: E20, N13 and N15 are the most affected, so check their times. `build.py` is fixed, but `data/` has not been rebuilt.
+- **Some district labels are postcode sectors.** The shipped data has 28 codes such as `E49`, which are really sector `E4 9`. The page now labels them that way and searches listings for `E4`. `build.py` is fixed, but `data/` has not been rebuilt.
+- **Three districts are less certain, and say so.** The postcode lookup and the district outlines come from different sources, and in E20, N13 and N15 they disagree about a quarter or more of the sample points. N15's times to Liverpool Street and King's Cross probably read a few minutes slow, because three of its eight points are in Tottenham and Palmers Green. E20's points are around the Olympic Park, so its outline, not its time, looks out of date. This is separate from the sector bug, so a rebuild may not change it.
 - **Direct only** uses the median over the parts of a district that have a direct ride. A badge warns when that is under half of it.
 
 ## Files

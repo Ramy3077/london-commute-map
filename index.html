@@ -212,7 +212,7 @@
 </div>
 
 <script type="module">
-import { areaCode, parseShared } from "./shared.js";
+import { areaCode, parseShared, strayText } from "./shared.js";
 
 // Viridis, reversed in meaning: yellow is the shortest commute, dark purple the longest.
 const BAND_COLORS = ["#fde725", "#5ec962", "#21918c", "#3b528b", "#440154"];
@@ -286,7 +286,7 @@ function info(d) {
   return `<b>${esc(d.name)} <span style="color:var(--dim)">(${esc(areaOf(d.code).label)})</span></b><br>` +
     `Any route: <b>${d.ta != null ? d.ta + " min" : "n/a"}</b> &middot; ` +
     `Direct: <b>${d.td != null ? d.td + " min" : "no single-seat ride"}</b><br>` +
-    `Via ${d.via.length ? esc(d.via.join(", ")) : "n/a"}`;
+    `Via ${d.via.length ? esc(d.via.join(", ")) : "n/a"}` + (d.stray ? `<br>${strayText(d.stray)}` : "");
 }
 // What a district looks like and says depends on the mode. shared-ui.js swaps
 // in its own versions while it is active.
@@ -384,7 +384,7 @@ function renderCards() {
       `<div class="top"><span><span class="name">${esc(d.name)}</span><span class="code">${esc(areaOf(d.code).label)}</span></span>` +
       `<span class="mins">${mins != null ? mins + " min" : "no direct"}</span></div>` +
       `<div class="meta">${direct ? "Any route " + (d.ta != null ? d.ta + " min" : "n/a") : "Direct " + (d.td != null ? d.td + " min" : "none")}</div>` +
-      `<div class="badges">${d.via.map(v => `<span class="badge">${esc(v)}</span>`).join("")}</div>` +
+      `<div class="badges">${d.via.map(v => `<span class="badge">${esc(v)}</span>`).join("")}${d.stray ? `<span class="badge warn">${strayText(d.stray)}</span>` : ""}</div>` +
       `<div class="links">${searchLinks(d)}</div>`;
     el.onmouseenter = el.onfocus = () => highlight(d.code, true);
     el.onmouseleave = el.onblur = () => highlight(d.code, false);
@@ -477,7 +477,7 @@ async function showDest(id, first) {
   districts = {};
   for (const [code, d] of Object.entries(BASE.districts)) {
     const t = cur.districts[code] || [null, null, 0, []];
-    districts[code] = { code, name: d.name, rings: d.rings, ta: t[0], td: t[1], via: t[3] };
+    districts[code] = { code, name: d.name, rings: d.rings, stray: d.stray, ta: t[0], td: t[1], via: t[3] };
   }
   clearBands();
   bands = { any: null, direct: null };
