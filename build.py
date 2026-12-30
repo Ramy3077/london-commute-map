@@ -8,7 +8,7 @@
 #     "shapely>=2.0",
 # ]
 # ///
-"""Build data.js for the London commute map.
+"""Build data/ for the London commute map.
 
 Run:
     export TFL_APP_KEY=...   # required
@@ -233,6 +233,13 @@ def fetch_all_transit(dest, tdir, cells_ll):
 
 # ---------- Nominatim reverse geocoding ----------
 
+def outcode(postcode):
+    """District part of a postcode: "E4 9AB" -> "E4", "EC1A 1BB" -> "EC1A".
+    Nominatim gives a full postcode, a sector ("E4 9") or just the district."""
+    m = re.match(r"([A-Z]{1,2}\d[A-Z\d]?)(\s.*|\d[A-Z]{2})?$", postcode.strip().upper())
+    return m.group(1) if m else ""
+
+
 def fetch_geocodes(cells_ll):
     missing = [c for c in cells_ll if not (CACHE / "geocode" / f"{c[0]}.json").exists()]
     log(f"Geocodes: {len(cells_ll) - len(missing)} cached, {len(missing)} to fetch")
@@ -246,10 +253,7 @@ def fetch_geocodes(cells_ll):
         code, name = "", ""
         if r.status_code == 200:
             addr = r.json().get("address", {})
-            pc = addr.get("postcode", "")
-            m = re.match(r"([A-Z]{1,2}\d{1,2})", pc.replace(" ", ""))
-            if m:
-                code = m.group(1)
+            code = outcode(addr.get("postcode", ""))
             name = (
                 addr.get("suburb")
                 or addr.get("neighbourhood")

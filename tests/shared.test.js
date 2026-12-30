@@ -186,3 +186,10 @@ test("every pair of shipped destinations gives a shortlist, and nothing is lost"
     assert.equal(r.ranked.length + r.excluded.length + r.unreachable.length, all.length);
   }
 });
+
+test("the Docker image includes every script the page loads", () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+  const used = ["index.html", "shared-ui.js"].flatMap(f => [...read(f).matchAll(/["']\.\/([\w-]+\.js)["']/g)].map(m => m[1]));
+  assert.ok(used.includes("shared.js") && used.includes("shared-ui.js"));
+  for (const f of used) assert.match(read("Dockerfile"), new RegExp(`COPY .*\\b${f.replace(".", "\\.")}\\b`));
+});

@@ -4,7 +4,7 @@
 
 Ships pre-built for 4 destinations (Liverpool Street, King's Cross St Pancras, Canary Wharf, Paddington); to rebuild for yours, add it to `DESTINATIONS` in `config.py` and run `uv run build.py --dest your-id` (see [Rebuild for your own destination](#rebuild-for-your-own-destination)).
 
-A map of how long a door-to-desk commute to a London station takes from across the city, with a direct-only view for single-seat rides.
+A map of how long a door-to-desk commute to a London station takes from across the city, with a direct-only view for single-seat rides, and a shared view that answers "where can we both live?" for two or three people.
 
 **Live: https://web-production-62771.up.railway.app**
 
@@ -17,7 +17,38 @@ A map of how long a door-to-desk commute to a London station takes from across t
 - **Stations** are drawn with their TfL zone and lines.
 - **Districts** are ranked by commute time, with links out to SpareRoom and OpenRent searches for that postcode district. The project holds no rent or listing data; bring your own.
 
-There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it.
+## Living together: where can we all live?
+
+![Shared view](docs/shared.png)
+
+_Taken without the OpenStreetMap basemap, which appears under the shading on the live page._
+
+Pick **Living together**, choose a destination for each of two or three people, and set how many days a week each goes in. Every district gets each person's own door-to-desk time, and the list can be ranked three ways:
+
+| Ranking | What it does |
+|---|---|
+| **Shortest total** | Adds up everyone's travel for a whole week, there and back, and puts the lowest total first. |
+| **Fairest split** | Puts the smallest gap between weekly travel times first, skipping districts that add more than 15 minutes to the best possible average trip. Without that rule, places equally far from everything would win. |
+| **Time limit** | Keeps only districts where every person's trip is at or under the limit, then puts the lowest weekly total first. Days do not affect who is over the limit. |
+
+- Equal scores share a rank, shown as `=3`. Ties are ordered by the other measure (gap or total), then the longest trip, then postcode.
+- **Nowhere is quicker for both of you** marks a district that no other district beats: anywhere faster for one of you is slower for the other.
+- **Pin** up to three districts to compare them side by side, with the trade in minutes for each person.
+- **Copy link** shares the whole view. The address holds people, days, ranking, limit, route type and pins, for example `#shared=kings-cross:3,canary-wharf:5&rank=cap&max=40&route=direct&pin=E3,N1`. Map position is not included. Old `#kings-cross` links still work.
+- **Keyboard:** the first Tab offers a jump to the list, where up, down, Home and End move between districts, Enter shows one on the map, and Tab reaches Pin and the listing links. Every district that qualifies on the map is also in the list.
+- **Colours** are viridis, whose lightness falls steadily, so the order survives colour blindness and greyscale. People are told apart by letter as well as colour.
+
+### Limits of the shared view
+
+- **One number per district.** The data that ships has a median time per postcode district, not per street, so shared mode colours whole districts. Times vary inside a district, so check the exact address.
+- **The way home is assumed to take as long as the way in.** Only a 09:00 arrival is sampled.
+- **Unsampled areas are left clear.** Small City and West End districts with no hex centre in them have no time. Districts cut off by the edge of the map are shaded only where they were sampled, and say so.
+- **Some district labels are postcode sectors.** The shipped data has 28 codes such as `E49`, which are really sector `E4 9`. The page now labels them that way and searches listings for `E4`. The same bug put a few hexes in the wrong district: E20, N13 and N15 are the most affected, so check their times. `build.py` is fixed, but `data/` has not been rebuilt.
+- **Direct only** uses the median over the parts of a district that have a direct ride. A badge warns when that is under half of it.
+
+## Files
+
+There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it. `shared.js` holds the scoring, ranking, wording and URL state as pure functions; `shared-ui.js` draws the shared view and is only fetched when you open it. There is no build step for the page.
 
 ## How the pipeline works
 
@@ -43,9 +74,13 @@ There is no server. The page is `index.html` plus pre-built JSON in `data/`: `ba
 4. Run `uv run build.py --dest your-id`. A cold build makes two TfL requests per hex, so it takes a while and is paced to stay inside TfL's rate limit; a re-run resumes from the cache.
 5. Serve the folder with any static host (`python3 -m http.server`). `index.html` loads `data/` with `fetch`, so opening it as a file will not work.
 
+If you have a `cache/geocode/` folder from before the postcode fix above, delete it before rebuilding, because it stores the wrong codes. Geocoding again takes about 12 minutes.
+
 ## Tests
 
-`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, cache-key invalidation). CI runs the same on every push.
+`npm test` (Node 22, nothing to install) covers `shared.js`: scoring, ties, missing times, unreachable areas, damaged links, and every pair of shipped destinations.
+
+`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, postcode districts, cache-key invalidation). CI runs both on pull requests and on pushes to `main`.
 
 ## Notes and limits
 

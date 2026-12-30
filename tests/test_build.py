@@ -104,3 +104,17 @@ def test_reset_clears_journeys_when_key_changes(tmp_path):
     assert build.reset_if_stale(d, new) is True
     assert not (d / "abc.json").exists()
     assert (d / ".key").read_text() == new
+
+
+# ---------- postcode districts ----------
+
+def test_outcode_does_not_swallow_the_sector_digit():
+    # "E4 9AB" used to become "E49", and "E1 6AN" became Canning Town's "E16".
+    cases = {"E4 9AB": "E4", "E1 6AN": "E1", "E16 1AA": "E16", "SE9 2BH": "SE9", "N1 5AA": "N1",
+             "EC1A 1BB": "EC1A", "SW1V 2QQ": "SW1V", "N1C 4AG": "N1C", "E1W 3AA": "E1W"}
+    assert {pc: build.outcode(pc) for pc in cases} == cases
+
+
+def test_outcode_accepts_bare_districts_and_rejects_junk():
+    assert [build.outcode(p) for p in ("E4", "EC1A", "nw10", "", "London", "E4 9", "E49AB")] == \
+        ["E4", "EC1A", "NW10", "", "", "E4", "E4"]
