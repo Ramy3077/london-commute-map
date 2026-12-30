@@ -164,6 +164,15 @@ export const mins = (v) => {
   return `${n} minute${n === 1 ? "" : "s"}`;
 };
 
+// How far out a followed place is drawn. A district is judged as the page's
+// published error judges it, by the median of its samples; `spot` is where its
+// marker lands, which for a district round the station can be much closer in.
+export function verdict(t, drawn, spot) {
+  const off = drawn - t;
+  const say = Math.abs(off) < 1.5 ? "Drawn within about a minute of that." : `Drawn ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
+  return Math.abs(spot - drawn) < 1.5 ? say : `${say} Its middle, marked here, sits at ${mins(spot)}.`;
+}
+
 export function normalise(s) {
   return s.toLowerCase().normalize("NFD").replace(/['’\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }

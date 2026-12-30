@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Sheet, blend, cover, ink, miles, mins, passage, placeLabels, pull, search, stateWeights } from "../unfold/core.js";
+import { Sheet, blend, cover, ink, miles, mins, passage, placeLabels, pull, search, stateWeights, verdict } from "../unfold/core.js";
 
 const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
 const sheet = new Sheet(data);
@@ -91,4 +91,17 @@ test("names that touch do not both stay once the map is at rest", async () => {
   };
   assert.deepEqual(run(true), [1, 1]); // slack while moving, so names do not flicker
   assert.deepEqual(run(false), [1, 0]);
+});
+
+test("the reading panel never contradicts the published worst case", () => {
+  data.dests.forEach((d, k) => {
+    for (const p of data.places) {
+      const { pos } = sheet.locate(p.x, p.y);
+      const text = verdict(p.t[k], p.drawn[k], Math.hypot(pos[2 + 2 * k], pos[3 + 2 * k]) / sheet.K);
+      const out = Number(/Drawn (\d+) minutes? too/.exec(text)?.[1] ?? 0);
+      assert.ok(out <= Math.round(d.error.max), `${p.id} from ${d.id}: ${text}`);
+    }
+  });
+  assert.equal(verdict(13, 13.4, 3.2), "Drawn within about a minute of that. Its middle, marked here, sits at 3 minutes.");
+  assert.equal(verdict(20, 26, 26), "Drawn 6 minutes too far out.");
 });

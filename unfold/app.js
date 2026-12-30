@@ -1,4 +1,4 @@
-import { INK, PAPER, SHEET, Sheet, blend, MILE, miles, mins, passage, pull, search, stateWeights } from "./core.js";
+import { INK, PAPER, SHEET, Sheet, blend, MILE, miles, mins, passage, pull, search, stateWeights, verdict } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
 import { drawPlate, face, forgetWidths, letter } from "./plate.js";
@@ -244,9 +244,9 @@ function reading() {
   for (const id of S.follow) {
     const p = byId.get(id), b = document.createElement("b"), s = document.createElement("span");
     b.textContent = p.code ? `${p.name}, ${p.code}` : p.name;
-    const t = timeOf(p, k), off = drawnAt(p, k) - t;
+    const t = timeOf(p, k), spot = drawnAt(p, k);
     const how = p.kind === "district" ? "" : ", read from the surface around it";
-    const err = Math.abs(off) < 1.5 ? "Drawn within about a minute of that." : `Drawn ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
+    const err = verdict(t, p.drawn?.[k] ?? spot, spot);
     s.textContent = `${miles(away(p, k))} from ${short(k)}, ${mins(t)} door to desk${how}. ${err}`;
     s.style.cssText = "display:block;margin-bottom:10px";
     el.append(b, s);
