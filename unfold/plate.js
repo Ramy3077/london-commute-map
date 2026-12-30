@@ -107,7 +107,8 @@ function measure(ctx, text, font) {
 export const forgetWidths = () => widths.clear();
 
 // labels: [{ text, pos, rank, alpha }] in order of importance. `alpha` eases
-// between frames so names fade rather than blink. Returns true while any
+// between frames so names fade rather than blink; while `moving`, visible
+// names may touch a little, but never once the map is at rest. Returns true while any
 // label is still fading.
 export function letter(ctx, f) {
   const { sheet, weights, colour, fold, to, unit, style: S, labels, station, follow, bounds, settle, scale } = f;
@@ -189,7 +190,7 @@ export function letter(ctx, f) {
     const font = face(size * (l.rank < 12 ? 1.06 : 0.94), l.rank < 12 ? 700 : 600, "semi-condensed");
     const w = measure(ctx, l.text, font);
     const same = claim.some((c) => Math.hypot(c.x - x, c.y - y) < 14 * unit) || claim.some((c) => c.text === l.text);
-    return { l, font, ax: x, x: x + 6 * unit, y: y - size * 0.6, w, h: size * 1.2, held: l.alpha > 0.5, skip: same };
+    return { l, font, ax: x, x: x + 6 * unit, y: y - size * 0.6, w, h: size * 1.2, held: f.moving && l.alpha > 0.5, skip: same };
   });
   const everything = [...boxes, ...taken, ...items];
   const shown = placeLabels(everything, [-1e9, -1e9, 1e9, 1e9], 3 * unit).slice(boxes.length + taken.length);

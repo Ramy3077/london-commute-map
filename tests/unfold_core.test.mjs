@@ -79,3 +79,16 @@ test("words", () => {
   assert.equal(miles(9.9), "6.2 miles");
   assert.equal(mins(1.2), "1 minute");
 });
+
+test("names that touch do not both stay once the map is at rest", async () => {
+  const { letter } = await import("../unfold/plate.js");
+  const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === "measureText" ? (t) => ({ width: t.length * 6 }) : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
+  const at = (text, x, rank) => ({ text, rank, alpha: 1, pos: [x, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
+  const run = (moving) => {
+    const labels = [at("Wimbledon", 0, 0), at("Balham", 53, 1)]; // boxes overlap by one pixel
+    for (let i = 0; i < 60; i++) letter(ctx, { sheet: { K: 1 }, weights: [1, 0, 0, 0, 0], colour: [1, 0, 0, 0], fold: 0, to: ([x, y]) => [x, y], unit: 1, style: { type: 12 }, labels, station: [{ name: "Far", w: 1, pos: [500, 500, 0, 0, 0, 0, 0, 0, 0, 0] }], follow: [], bounds: [-900, -900, 900, 900], scale: 1, moving });
+    return labels.map((l) => l.alpha);
+  };
+  assert.deepEqual(run(true), [1, 1]); // slack while moving, so names do not flicker
+  assert.deepEqual(run(false), [1, 0]);
+});

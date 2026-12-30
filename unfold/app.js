@@ -174,7 +174,7 @@ function tick(now) {
     ...f, sheet, to, unit: 1, fold: S.fold, labels, bounds: view.area,
     station: homes.map((h, i) => ({ ...h, w: S.colour[i] })),
     follow: S.follow.map((id) => ({ ...byId.get(id), caption: captionFor(byId.get(id)) })),
-    bearing: bearing(),
+    bearing: bearing(), moving: !!S.anim,
     travelling: S.colour.every((c) => c < 0.98), settle: calm.matches || !S.anim && !tick.fading && tick.first,
   });
   tick.first = false;
