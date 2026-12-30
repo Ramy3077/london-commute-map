@@ -29,7 +29,7 @@ import numpy as np
 import requests
 from scipy.spatial import cKDTree
 from shapely import constrained_delaunay_triangles, contains_xy, transform
-from shapely.geometry import LineString, box, shape
+from shapely.geometry import LineString, Polygon, box, shape
 from shapely.ops import linemerge, unary_union
 
 import unfold_warp as uw
@@ -62,7 +62,7 @@ NAMES = {
     "N17": "Tottenham", "N22": "Wood Green", "SE6": "Catford", "SE9": "Eltham",
     "SE13": "Lewisham", "SE15": "Peckham", "SE19": "Crystal Palace", "SE26": "Sydenham",
     "SE91": "Eltham", "SE10": "Greenwich", "SE7": "Charlton", "SW17": "Tooting",
-    "SW19": "Wimbledon", "SW1Y": "St James's", "SW1X": "Knightsbridge", "SW1P": "Westminster",
+    "SW19": "Wimbledon", "SW1Y": "St James's", "SW1X": "Knightsbridge", "SW1P": "Westminster", "SW1V": "Pimlico",
     "SW8": "Nine Elms", "W2": "Paddington", "W9": "Maida Vale", "W1J": "Mayfair South",
     "E14": "Isle of Dogs", "SW7": "South Kensington", "SW10": "West Brompton",
 }
@@ -106,6 +106,18 @@ def lines_of(g):
     return [x for x in getattr(g, "geoms", [g]) if x.geom_type == "LineString" and x.length > 0.15]
 
 
+def rounded(coords, times=2):
+    """Chaikin corner cutting. The centre of a time map is magnified about
+    four times, where a surveyor's straight runs would look chiselled."""
+    c = np.asarray(coords)[:, :2]
+    closed = np.allclose(c[0], c[-1])
+    for _ in range(times):
+        a, b = c[:-1], c[1:]
+        cut = np.stack([a * 0.75 + b * 0.25, a * 0.25 + b * 0.75], axis=1).reshape(-1, 2)
+        c = np.vstack([cut, cut[:1]]) if closed else np.vstack([c[:1], cut, c[-1:]])
+    return c
+
+
 def postcode(code):
     """'N87' in the shipped data is the sector N8 7; 'E14' really is E14."""
     outward = {"E49", "E65", "E70", "E78", "E79", "IG26", "IG45", "IG50", "IG80", "IG87", "IG88", "IG89",
@@ -128,7 +140,11 @@ def build_geo(base, sampled):
     water = wide.difference(land.buffer(0.004).buffer(-0.004))
     water = water.buffer(-0.03).buffer(0.03)
     water = max(getattr(water, "geoms", [water]), key=lambda g: g.area)
-    river = water.intersection(sheet).simplify(0.012)
+    # Piers and dock mouths turn into burrs where the map is magnified.
+    water = water.buffer(0.05).buffer(-0.1).buffer(0.05)
+    water = max(getattr(water, "geoms", [water]), key=lambda g: g.area)
+    water = Polygon(rounded(water.exterior.simplify(0.03).coords, 3)).buffer(0)
+    river = water.intersection(sheet).simplify(0.002)
     river = max(getattr(river, "geoms", [river]), key=lambda g: g.area).segmentize(0.12)
 
     tri = constrained_delaunay_triangles(river)
@@ -149,7 +165,7 @@ def build_geo(base, sampled):
             continue
         rail.append(km(shape(f["geometry"])))
     rail = unary_union(rail).intersection(sheet)
-    rail = [r.simplify(0.02) for r in lines_of(linemerge(rail))]
+    rail = [LineString(rounded(r.simplify(0.015).coords)).simplify(0.003) for r in lines_of(linemerge(rail))]
 
     # The ruling: horizontal lines, broken at the river, faint where the
     # build has no hexagon (large parks and water).
@@ -220,12 +236,15 @@ def find_surprises(places, dests, cells):
 
     pairs = [(a, b) for a, b in neighbours(places, cells)
              if a in P and b in P and np.hypot(*(c[a] - c[b])) <= 2.5]
-    gap, a, b, k1 = max((abs(P[a]["t"][k] - P[b]["t"][k]), a, b, k) for a, b in pairs for k in K)
+    # A find has to be visible: the sheet must draw it the way the words say.
+    gap, a, b, k1 = max((abs(P[a]["t"][k] - P[b]["t"][k]), a, b, k) for a, b in pairs for k in K
+                        if (P[a]["t"][k] - P[b]["t"][k]) * (P[a]["drawn"][k] - P[b]["drawn"][k]) > 0)
     if P[a]["t"][k1] > P[b]["t"][k1]:
         a, b = b, a
 
     ratio, far, near, k2 = max((dist[f, k] / dist[n, k], f, n, k) for k in K for f in P for n in P
-                               if dist[n, k] > 2 and P[f]["t"][k] <= P[n]["t"][k] - 5)
+                               if dist[n, k] > 2 and P[f]["t"][k] <= P[n]["t"][k] - 5
+                               and P[f]["drawn"][k] < P[n]["drawn"][k] - 2)
 
     pace, slow, k3 = min((dist[i, k] / P[i]["t"][k] * 60, i, k) for i in P for k in K if dist[i, k] > 2)
     spread, even = min((max(p["t"]) - min(p["t"]), i) for i, p in P.items())
@@ -248,11 +267,11 @@ def _warp(args):
 def ring_curves(warp, K):
     """Where each minute ring lies on the ordinary map: the curves the warp
     turns into circles."""
-    xs, ys = np.arange(RECT[0], RECT[2] + 1e-9, 0.1), np.arange(RECT[1], RECT[3] + 1e-9, 0.1)
+    xs, ys = np.arange(RECT[0], RECT[2] + 1e-9, 0.05), np.arange(RECT[1], RECT[3] + 1e-9, 0.05)
     X, Y = np.meshgrid(xs, ys)
     r = np.hypot(*(uw.SHEET.matrix(X, Y) @ warp).T).reshape(X.shape) / K
     gen = contourpy.contour_generator(xs, ys, r)
-    return [[m, [pts(LineString(l).simplify(0.01).coords) for l in gen.lines(m) if len(l) > 6]] for m in RINGS
+    return [[m, [pts(LineString(l).simplify(0.002).coords) for l in gen.lines(m) if len(l) > 6]] for m in RINGS
             if r.max() > m]
 
 
@@ -277,6 +296,7 @@ def main():
     data = [json.loads((DATA / f"{d['id']}.json").read_text()) for d in dests]
     cells = uw.cells_xy(base)
     sampled, solid = uw.survey_region(base)
+    sampled = sampled.buffer(0.15).buffer(-0.15)  # hairline seams between hexagons are not gaps
     allxy = np.concatenate(list(cells.values()))
 
     fields = [uw.fit_field(base, d, D) for d, D in zip(dests, data)]
@@ -294,7 +314,22 @@ def main():
     S = np.column_stack([gx[on], gy[on]])
     w = np.where(contains_xy(sampled, *S.T), 1.0, 0.15)
     BS = uw.SHEET.matrix(*S.T)
-    jobs = [((S, np.maximum(BS @ f, 0), w, h, K), {}) for f, h in zip(fields, here)]
+    # The map aims at the ground everywhere, and again at each district's own
+    # published median, so a small district is not outvoted by its neighbours.
+    order = sorted(cells)
+    HX = np.concatenate([cells[c] for c in order])
+    BH = uw.SHEET.matrix(*HX.T)
+    share = np.concatenate([np.full(len(cells[c]), 6 / len(cells[c]) ** 0.6) for c in order])
+    jobs = []
+    for D, f, h in zip(data, fields, here):
+        t = BH @ f
+        at = 0
+        for c in order:
+            n = len(cells[c])
+            t[at:at + n] += D["districts"][c][0] - np.median(t[at:at + n])
+            at += n
+        jobs.append(((np.vstack([S, HX]), np.maximum(np.concatenate([BS @ f, t]), 0),
+                      np.concatenate([w, share]), h, K), {}))
     with ProcessPoolExecutor() as ex:
         warps = list(ex.map(_warp, jobs))
     warps = [np.round(c, 4) for c in warps]
@@ -312,8 +347,8 @@ def main():
         if hit is None:
             print("  no point for label", name)
             continue
-        labels.append([name.replace(" St Pancras", "").replace(" Central", "").replace(" Junction", "")
-                       .replace(" Broadway", "").replace(" Rye", "").replace(" Gate", ""), hit["x"], hit["y"]])
+        labels.append([name.replace(" St Pancras", "").replace(" Central", "").replace("Dalston Junction", "Dalston")
+                       .replace("Hill Gate", "Hill").replace(" Broadway", "").replace(" Rye", ""), hit["x"], hit["y"]])
 
     s = uw.SHEET
     out = {
