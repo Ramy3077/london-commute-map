@@ -1,4 +1,4 @@
-import { INK, PAPER, SHEET, Sheet, blend, MILE, miles, mins, passage, pull, search, stateWeights, verdict } from "./core.js";
+import { INK, PAPER, SHEET, Sheet, blend, describe, miles, mins, passage, pull, search, stateWeights, verdict } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
 import { drawPlate, face, forgetWidths, letter } from "./plate.js";
@@ -406,28 +406,6 @@ $("map").onkeydown = (e) => {
 
 // ---------- the four finds ----------
 
-function describe(f) {
-  const [a, b] = f.places.map((id) => byId.get(id)), k = f.dest, name = short(k);
-  switch (f.kind) {
-    case "neighbours": return {
-      n: f.gap, u: "min", t: "Neighbours, until you leave the house",
-      d: `${a.name} and ${b.name} are neighbours, ${miles(f.km)} apart. To ${name} one takes ${a.t[k]} minutes and the other ${b.t[k]}. No pair of neighbours on the sheet differs more.`,
-    };
-    case "farther-faster": return {
-      n: `${f.ratio}×`, u: "", t: "Twice as far, and there first",
-      d: `${a.name} is ${miles(f.km[0])} from ${name} and ${b.name} only ${miles(f.km[1])}. ${a.name} still wins, ${a.t[k]} minutes to ${b.t[k]}.`,
-    };
-    case "slowest": return {
-      n: (f.kmh / MILE).toFixed(1), u: "mph", t: "Across the water, at walking pace",
-      d: `${a.name} faces ${name} across the Thames, ${miles(f.km)} away. It takes ${a.t[k]} minutes door to desk, the slowest ground on any of the four maps.`,
-    };
-    default: return {
-      n: f.spread, u: "min", t: "The fairest place to meet",
-      d: `${a.name} is ${a.t.slice(0, 3).join(", ")} and ${a.t[3]} minutes from the four stations. Whichever one you measure from, it barely moves, and nowhere else is as even.`,
-    };
-  }
-}
-
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function play(f) {
   const run = ++S.tour;
@@ -449,7 +427,7 @@ async function play(f) {
 }
 
 data.surprises.forEach((f) => {
-  const { n, u, t, d } = describe(f);
+  const { n, u, t, d } = describe(f, f.places.map((id) => byId.get(id)), short(f.dest));
   const li = document.createElement("li"), b = document.createElement("button");
   b.type = "button";
   const part = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });

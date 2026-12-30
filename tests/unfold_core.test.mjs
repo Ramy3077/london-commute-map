@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Sheet, blend, cover, ink, miles, mins, passage, placeLabels, pull, search, stateWeights, verdict } from "../unfold/core.js";
+import { Sheet, blend, cover, describe, ink, miles, mins, passage, placeLabels, pull, search, stateWeights, verdict } from "../unfold/core.js";
 
 const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
 const sheet = new Sheet(data);
@@ -104,4 +104,17 @@ test("the reading panel never contradicts the published worst case", () => {
   });
   assert.equal(verdict(13, 13.4, 3.2), "Drawn within about a minute of that. Its middle, marked here, sits at 3 minutes.");
   assert.equal(verdict(20, 26, 26), "Drawn 6 minutes too far out.");
+});
+
+test("a find claims no more than its rule allows", () => {
+  const P = new Map(data.places.map((p) => [p.id, p])), gap = (a, b, k) => Math.abs(P.get(a).t[k] - P.get(b).t[k]);
+  const say = Object.fromEntries(data.surprises.map((f) => [f.kind, describe(f, f.places.map((id) => P.get(id)), data.dests[f.dest].name).d]));
+  // Touching districts a little farther apart, or with one sample, differ by more ...
+  assert.ok(gap("SW11", "SW1W", 3) > data.surprises[0].gap && gap("EC2A", "N1", 0) > data.surprises[0].gap);
+  // ... so the superlative has to carry its limits.
+  assert.match(say.neighbours, /this close.*at least two samples/);
+  // Blackfriars, one sample, is slower going than the slowest find.
+  const b = P.get("EC4Y"), d = data.dests[0];
+  assert.ok((Math.hypot(b.cx - d.x, b.cy - d.y) / b.t[0]) * 60 < data.surprises[2].kmh);
+  assert.match(say.slowest, /at least two samples.*mile and a quarter/);
 });

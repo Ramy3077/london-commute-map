@@ -173,6 +173,29 @@ export function verdict(t, drawn, spot) {
   return Math.abs(spot - drawn) < 1.5 ? say : `${say} Its middle, marked here, sits at ${mins(spot)}.`;
 }
 
+// The words for a find. A superlative must carry the limits it was judged under.
+export function describe(f, [a, b], name) {
+  const k = f.dest;
+  switch (f.kind) {
+    case "neighbours": return {
+      n: f.gap, u: "min", t: "Neighbours, until you leave the house",
+      d: `${a.name} and ${b.name} are neighbours, ${miles(f.km)} apart. To ${name} one takes ${a.t[k]} minutes and the other ${b.t[k]}. No pair this close differs more, among districts with at least two samples.`,
+    };
+    case "farther-faster": return {
+      n: `${f.ratio}×`, u: "", t: "Twice as far, and there first",
+      d: `${a.name} is ${miles(f.km[0])} from ${name} and ${b.name} only ${miles(f.km[1])}. ${a.name} still wins, ${a.t[k]} minutes to ${b.t[k]}.`,
+    };
+    case "slowest": return {
+      n: (f.kmh / MILE).toFixed(1), u: "mph", t: "Across the water, at walking pace",
+      d: `${a.name} faces ${name} across the Thames, ${miles(f.km)} away. It takes ${a.t[k]} minutes door to desk, the slowest going of any district with at least two samples and more than a mile and a quarter from its station.`,
+    };
+    default: return {
+      n: f.spread, u: "min", t: "The fairest place to meet",
+      d: `${a.name} is ${a.t.slice(0, 3).join(", ")} and ${a.t[3]} minutes from the four stations. Whichever one you measure from, it barely moves, and nowhere else is as even.`,
+    };
+  }
+}
+
 export function normalise(s) {
   return s.toLowerCase().normalize("NFD").replace(/['’\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
