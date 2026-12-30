@@ -2,7 +2,7 @@
 // in all five states. Both renderers (WebGL on screen, Canvas for the poster)
 // read these.
 
-const RULE_STEP = 0.14; // km between points along the ruling
+const RULE_STEP = 0.14; // km between points along long straight edges
 
 function densify(line, step) {
   const out = [line[0]];
@@ -34,34 +34,34 @@ function mesh(sheet, verts, index) {
   return { pos, time, index: new Uint16Array(index), count: verts.length };
 }
 
-export function buildScene(sheet, geo) {
-  const [x0, y0, x1, y1] = sheet.rect;
-  const known = [], unknown = [];
-  for (const r of geo.ruling) {
-    for (const [a, b] of r.k) known.push([[a, r.y], [b, r.y]]);
-    for (const [a, b] of r.u) unknown.push([[a, r.y], [b, r.y]]);
-  }
-
-  const nx = 72, ny = 75, gv = [], gi = [];
-  for (let j = 0; j <= ny; j++) {
+// The cloth: one row of vertices per ruled line, each knowing how surely the
+// ground beneath it was sampled.
+function cloth(sheet, geo, nx) {
+  const [x0, , x1] = sheet.rect, rows = geo.ruling, ny = rows.length - 1, verts = [], index = [], sure = [];
+  rows.forEach((r, j) => {
     for (let i = 0; i <= nx; i++) {
-      gv.push([x0 + ((x1 - x0) * i) / nx, y0 + ((y1 - y0) * j) / ny]);
+      const x = x0 + ((x1 - x0) * i) / nx;
+      verts.push([x, r.y]);
+      sure.push(r.u.some(([a, b]) => x >= a && x <= b) ? 0 : 1);
       if (i < nx && j < ny) {
         const a = j * (nx + 1) + i, b = a + nx + 1;
-        gi.push(a, a + 1, b, a + 1, b + 1, b);
+        index.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
-  }
+  });
+  return { ...mesh(sheet, verts, index), sure: new Float32Array(sure), nx, ny };
+}
 
+export function buildScene(sheet, geo) {
+  const [x0, y0, x1, y1] = sheet.rect;
   const edge = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
   const stations = sheet.data.stations.map((s) => [s.x, s.y]);
   return {
     sheet,
-    ground: mesh(sheet, gv, gi),
+    ground: cloth(sheet, geo, 101),
+    fine: () => cloth(sheet, geo, 404), // for print
     river: mesh(sheet, geo.river.v, geo.river.i),
     riverRing: polylines(sheet, [geo.river.ring], 0.12),
-    ruling: polylines(sheet, known, RULE_STEP),
-    unsampled: polylines(sheet, unknown, RULE_STEP),
     edge: polylines(sheet, [edge], RULE_STEP),
     boroughs: polylines(sheet, geo.boroughs, 0.12),
     rail: polylines(sheet, geo.rail, 0.12),

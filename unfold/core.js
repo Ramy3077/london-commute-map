@@ -124,6 +124,15 @@ export function ink(t) {
   return F[F.length - 1].slice(1);
 }
 
+// How much of each ruled line's pitch is ink. An engraver presses harder
+// where there is more to say: near the station.
+export const COVER = { near: 0.66, far: 0.3, from: 4, to: 64, unsure: 0.2 };
+export function cover(t, sure = 1) {
+  const g = Math.min(Math.max((t - COVER.from) / (COVER.to - COVER.from), 0), 1);
+  const c = COVER.near + (COVER.far - COVER.near) * g * g * (3 - 2 * g);
+  return COVER.unsure + (c - COVER.unsure) * sure;
+}
+
 // ---------- labels ----------
 
 // Greedy, in order of importance: a label is shown if its box is clear of
@@ -144,14 +153,19 @@ export function placeLabels(items, bounds, slack = 3) {
 
 // ---------- words ----------
 
-export const km = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v)));
+// The data is metric; the page is about London, so it speaks in miles.
+export const MILE = 1.609344;
+export const miles = (km) => {
+  const n = (km / MILE).toFixed(1);
+  return `${n} mile${n === "1.0" ? "" : "s"}`;
+};
 export const mins = (v) => {
   const n = Math.round(v);
   return `${n} minute${n === 1 ? "" : "s"}`;
 };
 
 export function normalise(s) {
-  return s.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, " ").trim();
+  return s.toLowerCase().normalize("NFD").replace(/['’\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 // Rank search hits: whole-name start, then word start, then anywhere.

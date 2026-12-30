@@ -51,10 +51,12 @@ h1 {
   letter-spacing: -0.035em;
   --fold: 0;
 }
-h1 > span { display: block; }
+h1 > span { display: block; word-spacing: 0.07em; }
 h1 > span:first-child { font-stretch: 75%; }
 .unit { height: 0.95em; white-space: nowrap; font-stretch: calc(62% + 45% * var(--fold)); }
 .lede { margin-top: 20px; max-width: 30ch; font-size: 17px; line-height: 1.42; text-wrap: pretty; }
+
+.following .lede { display: none; }
 
 .controls { position: absolute; left: var(--m); bottom: var(--m); width: 300px; display: grid; gap: 20px; }
 .go {
@@ -116,22 +118,15 @@ h1 > span:first-child { font-stretch: 75%; }
 #hits li small { font-size: 14px; font-weight: 400; opacity: 0.85; white-space: nowrap; }
 #hits li[aria-selected="true"], #hits li:hover { background: var(--hot-text); }
 
-.reading {
-  position: absolute;
-  right: var(--m);
-  bottom: var(--m);
-  width: 230px;
-  font-size: 15px;
-  line-height: 1.4;
-  text-wrap: pretty;
-}
+.reading { max-width: 310px; margin-top: 20px; font-size: 15px; line-height: 1.4; text-wrap: pretty; pointer-events: auto; }
+.reading:empty { display: none; }
 .reading b { display: block; font-size: 21px; line-height: 1.1; font-weight: 800; font-stretch: 85%; margin-bottom: 5px; }
 .reading button { display: inline-block; min-height: 32px; margin-top: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* ---------- below the plate ---------- */
 
 section:not(.plate), footer { padding: 0 var(--m); max-width: 1440px; margin: 0 auto; }
-h2 { font-size: clamp(30px, 3.6vw, 52px); line-height: 0.98; font-weight: 800; font-stretch: 78%; letter-spacing: -0.02em; margin-bottom: 28px; text-wrap: balance; }
+h2 { font-size: clamp(30px, 3.6vw, 52px); line-height: 0.98; font-weight: 800; font-stretch: 78%; letter-spacing: -0.02em; margin-bottom: 28px; text-wrap: balance; word-spacing: 0.06em; }
 
 .finds { padding-top: clamp(48px, 7vw, 96px) !important; }
 .finds ol { list-style: none; border-top: 2px solid var(--ink); }
@@ -178,12 +173,13 @@ footer p { max-width: 90ch; }
 
 @media (max-width: 900px) {
   .plate { height: auto; min-height: 0; max-height: none; display: flex; flex-direction: column; padding: 20px var(--m) 28px; overflow: visible; }
-  .head { position: static; width: auto; }
+  .head { display: contents; }
+  .following .lede { display: block; }
   h1 { font-size: clamp(50px, 16.4vw, 96px); }
   .lede { margin-top: 12px; max-width: 40ch; font-size: 16px; min-height: 4.3em; }
   .map { position: relative; inset: auto; order: 1; margin: 6px calc(-1 * var(--m)) 0; height: min(calc(100vw * 1.1), 92svh); }
   .controls { position: static; order: 2; width: auto; margin-top: 10px; }
-  .reading { position: static; order: 3; width: auto; margin-top: 20px; min-height: 5em; }
+  .reading { max-width: none; margin-top: 24px; order: 3; }
   .dests { grid-template-columns: 1fr 1fr; column-gap: 16px; }
   .dests legend { grid-column: 1 / -1; }
   .dests label { min-height: 44px; font-size: 18px; }
@@ -198,7 +194,11 @@ footer p { max-width: 90ch; }
   .controls { gap: 14px; }
   .dests label { min-height: 29px; font-size: 17px; }
   .lede { font-size: 15.5px; margin-top: 14px; }
-  h1 { font-size: 60px; }
+  h1 { font-size: 52px; }
+  .reading { margin-top: 10px; font-size: 14px; line-height: 1.35; }
+  .reading b { font-size: 18px; margin-bottom: 2px; }
+  .reading span { margin-bottom: 4px !important; }
+  .reading button { margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

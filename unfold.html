@@ -24,6 +24,7 @@
     <header class="head">
       <h1 id="title"><span>London in</span> <span class="unit"><span id="unit">miles</span></span></h1>
       <p class="lede" id="lede"></p>
+      <div class="reading" id="reading" role="status" aria-live="polite"></div>
     </header>
 
     <form class="controls" id="controls">
@@ -33,13 +34,12 @@
         <span>Minutes</span></label>
       <fieldset class="dests" id="dests"><legend>Measured from</legend></fieldset>
       <div class="find">
-        <label for="q">Follow a place</label>
+        <label for="q">Follow a place, or tap it on the map</label>
         <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Peckham, N16, Oval" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
         <ul id="hits" role="listbox" aria-label="Places" hidden></ul>
       </div>
     </form>
 
-    <p class="reading" id="reading" role="status" aria-live="polite"></p>
   </section>
 
   <section class="finds" aria-labelledby="finds-h">
@@ -54,7 +54,8 @@
       <div>
         <p>A flat sheet cannot show every journey time exactly. Some places are quicker to reach than everything around them, and to put each at its proper distance the paper would have to tear or fold over itself. This one may stretch and slide but never fold, so a few places end up nearer or farther than they should. Where the ink and the rings disagree, that is the error showing: ink is the travel time, rings are the drawn distance.</p>
         <p>The times are TfL journeys planned to arrive at 9:00 on a Monday, including the walk at both ends. They were sampled at 634 points and published as postcode-district medians and contour lines. The surface between them is rebuilt from those, and when a fifth of the districts were hidden from it, it guessed their times to within about three minutes on average.</p>
-        <p>Pale, broken ruling marks ground with no sample, mostly large parks and water. Times there are carried across from the edges. National Rail lines are not drawn, apart from Thameslink, although the journeys use them. Nothing outside the sheet was measured.</p>
+        <p>Thin, pale ruling marks ground with no sample, mostly large parks and water. Times there are carried across from the edges. National Rail lines are not drawn, apart from Thameslink, although the journeys use them. Nothing outside the sheet was measured.</p>
+        <p>The four finds are the most extreme cases among districts with at least two samples. Neighbours touch and have centres within a mile and a half; the slowest ground is judged only beyond a mile and a quarter from a station. Each one also has to be visible in the drawing, and an automated test looks for all four again in the original data.</p>
       </div>
     </div>
   </section>

@@ -1,7 +1,7 @@
 // Live renderer. All geometry is uploaded once, with its position in all five
 // states; a frame only changes a handful of uniforms, so the morph costs the
 // same whatever it is doing.
-import { FOUNTAIN, INK, SHEET } from "./core.js";
+import { COVER, FOUNTAIN, INK, SHEET } from "./core.js";
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -32,14 +32,13 @@ layout(location=0) in vec2 corner;
 layout(location=1) in vec4 a0; layout(location=2) in vec4 b0; layout(location=3) in vec2 c0;
 layout(location=4) in vec4 a1; layout(location=5) in vec4 b1; layout(location=6) in vec2 c1;
 layout(location=7) in vec4 t0; layout(location=8) in vec4 t1;
-uniform float width; uniform float swell; uniform float dpr;
+uniform float width; uniform float dpr;
 out float vSide; out float vHalf; out float vT;
 void main() {
   vec2 p = clip(mixPos(a0, b0, c0)) * view * .5, q = clip(mixPos(a1, b1, c1)) * view * .5;
   vec2 d = q - p; float L = max(length(d), 1e-4); d /= L;
   vT = mixTime(mix(t0, t1, corner.x));
-  // An engraver presses harder where there is more to say: near the station.
-  float h = .5 * width * mix(1., mix(1.55, .7, smoothstep(5., 62., vT)), swell);
+  float h = .5 * width;
   float o = h + .75 / dpr;
   float cap = min(h * .5, .4);
   vec2 s = mix(p, q, corner.x) + d * (corner.x * 2. - 1.) * cap + vec2(-d.y, d.x) * corner.y * o;
@@ -72,6 +71,27 @@ uniform vec4 colour; uniform float useRamp;
 out vec4 o;
 ${RAMP}
 void main() { o = vec4(mix(colour.rgb, fountain(vT), useRamp) * colour.a, colour.a); }`;
+
+// The ruling is printed on the cloth, not drawn on the screen: ink is decided
+// by where a pixel sits on the unwarped sheet, so lines swell and narrow with
+// the stretch. Where they crowd below a pixel it settles to an even tint.
+const CLOTH_VS = MESH_VS.replace("out float vT; out vec2 vP;", "layout(location=9) in vec2 cloth; out float vT; out vec2 vC;")
+  .replace("vP = p;", "vC = cloth;");
+const CLOTH_FS = `#version 300 es
+precision highp float;
+in float vT; in vec2 vC;
+uniform vec3 sheet;
+out vec4 o;
+${RAMP}
+void main() {
+  float far = smoothstep(${COVER.from.toFixed(1)}, ${COVER.to.toFixed(1)}, vT);
+  float c = mix(${COVER.unsure.toFixed(3)}, mix(${COVER.near.toFixed(3)}, ${COVER.far.toFixed(3)}, far), vC.y);
+  float px = max(length(vec2(dFdx(vC.x), dFdy(vC.x))), 1e-5);
+  float d = abs(fract(vC.x + .5) - .5);              // 0 on the line, .5 between
+  float a = clamp((c * .5 - d) / px + .5, 0., 1.);
+  a = mix(a, c, smoothstep(.45, .9, px));
+  o = vec4(mix(sheet, fountain(vT), a), 1.);
+}`;
 
 const DOT_VS = `${COMMON}
 layout(location=0) in vec2 corner;
@@ -118,7 +138,7 @@ function program(gl, vs, fs) {
 export function createRenderer(canvas, scene) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: "high-performance" });
   if (!gl) return null;
-  const line = program(gl, LINE_VS, LINE_FS), tri = program(gl, MESH_VS, MESH_FS), dot = program(gl, DOT_VS, DOT_FS);
+  const line = program(gl, LINE_VS, LINE_FS), tri = program(gl, MESH_VS, MESH_FS), dot = program(gl, DOT_VS, DOT_FS), cloth = program(gl, CLOTH_VS, CLOTH_FS);
   const corners = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, corners);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.STATIC_DRAW);
@@ -178,11 +198,16 @@ export function createRenderer(canvas, scene) {
 
   const L = {
     ground: meshLayer(scene.ground, 0), river: meshLayer(scene.river, 0),
-    ruling: lineLayer(scene.ruling), unsampled: lineLayer(scene.unsampled), edge: lineLayer(scene.edge),
+    edge: lineLayer(scene.edge),
     boroughs: lineLayer(scene.boroughs), rail: lineLayer(scene.rail), riverRing: lineLayer(scene.riverRing),
     rings: scene.rings.map((set) => set.map((r) => ({ minutes: r.minutes, ...lineLayer(r) }))),
     stations: meshLayer(scene.stations, 1),
   };
+  gl.bindVertexArray(L.ground.vao);
+  const own = new Float32Array(scene.ground.count * 2);
+  scene.ground.sure.forEach((v, i) => { own[i * 2] = Math.floor(i / (scene.ground.nx + 1)); own[i * 2 + 1] = v; });
+  buffer(gl.ARRAY_BUFFER, own);
+  attr(9, 2, 8, 0, 0);
   gl.bindVertexArray(null);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -209,29 +234,28 @@ export function createRenderer(canvas, scene) {
       gl.bindVertexArray(layer.vao);
       gl.drawElements(gl.TRIANGLES, layer.n, gl.UNSIGNED_SHORT, 0);
     };
-    const stroke = (layer, c, a, w, ramp = 0, swell = 0) => {
+    const stroke = (layer, c, a, w, ramp = 0) => {
       if (a < 0.004) return;
       gl.uniform4f(line.u.colour, ...c, a);
       gl.uniform1f(line.u.width, w);
       gl.uniform1f(line.u.useRamp, ramp);
-      gl.uniform1f(line.u.swell, swell);
       gl.bindVertexArray(layer.vao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, layer.n);
     };
 
+    use(cloth);
+    gl.uniform3f(cloth.u.sheet, ...sheetC);
+    gl.bindVertexArray(L.ground.vao);
+    gl.drawElements(gl.TRIANGLES, L.ground.n, gl.UNSIGNED_SHORT, 0);
     use(tri);
-    fill(L.ground, sheetC, 1);
     fill(L.river, rgb(S.riverInk), 1);
     use(line);
-    stroke(L.ruling, inkC, 1, S.rule, 1, 1);
-    stroke(L.unsampled, inkC, 0.34, S.rule * 0.6, 1, 0);
     stroke(L.boroughs, sheetC, 1, S.borough);
-    stroke(L.edge, inkC, 1, S.rule, 1, 0);
+    stroke(L.edge, inkC, 1, S.edge, 1);
     L.rings.forEach((set, k) => {
       const a = colour[k];
       if (a < 0.01) return;
-      for (const r of set) stroke(r, sheetC, a, S.ring * 3.2);
-      for (const r of set) stroke(r, inkC, a, S.ring * (r.minutes % 20 ? 0.7 : 1.15));
+      for (const r of set) stroke(r, sheetC, a, S.ring);
     });
     stroke(L.rail, sheetC, 0.9, S.rail * 2.7);
     stroke(L.rail, inkC, 1, S.rail);

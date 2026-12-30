@@ -1,4 +1,4 @@
-import { INK, PAPER, SHEET, Sheet, blend, km, mins, passage, pull, search, stateWeights } from "./core.js";
+import { INK, PAPER, SHEET, Sheet, blend, MILE, miles, mins, passage, pull, search, stateWeights } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
 import { drawPlate, face, forgetWidths, letter } from "./plate.js";
@@ -32,9 +32,10 @@ const byId = new Map(things.map((t) => [t.id, t]));
 const labels = data.labels.map(([text, x, y], rank) => ({ text, rank, alpha: 0, pos: at(x, y).pos }));
 const homes = data.dests.map((d) => ({ name: d.name.replace(" St Pancras", ""), pos: at(d.x, d.y).pos }));
 
+const minuteish = (v) => (v >= 0.95 && v < 1.05 ? "a minute" : `${v} minutes`);
 const timeOf = (p, k) => (p.kind === "district" ? p.t[k] : p.est[k]);
 const drawnAt = (p, k) => Math.hypot(p.pos[2 + 2 * k], p.pos[3 + 2 * k]) / sheet.K;
-const away = (p, k) => Math.hypot(p.x - data.dests[k].x, p.y - data.dests[k].y);
+const away = (p, k) => Math.hypot((p.cx ?? p.x) - data.dests[k].x, (p.cy ?? p.y) - data.dests[k].y);
 
 // ---------- state ----------
 
@@ -56,22 +57,38 @@ let view = null, queued = false;
 
 const styleFor = (pxPerKm) => {
   const z = Math.min(1, Math.max(0, (pxPerKm - 16) / 24));
-  return { rule: 0.75 + 0.75 * z, borough: 1.8 + 1.6 * z, ring: 0.75 + 0.35 * z, rail: 0.8 + 0.6 * z, station: 1.7 + 1.1 * z, type: 11.5 + 2 * z, riverInk: PAPER };
+  return { edge: 0.9 + 0.5 * z, borough: 0.6 + 0.3 * z, ring: 1.7 + 1.5 * z, rail: 0.75 + 0.4 * z, station: 1.5 + 0.9 * z, type: 11.5 + 2 * z, riverInk: INK };
 };
 
 function layout() {
   const el = $("map"), width = el.clientWidth, height = el.clientHeight;
   const dpr = Math.min(devicePixelRatio || 1, width < 900 ? 2.5 : 2);
-  for (const c of [canvas, over]) {
-    c.width = Math.round(width * dpr);
-    c.height = Math.round(height * dpr);
-  }
+  over.width = Math.round(width * dpr);
+  over.height = Math.round(height * dpr);
   const wide = innerWidth > 900;
-  const left = wide ? 340 : 0, pad = wide ? 30 : 12;
+  const left = wide ? 360 : 0, pad = wide ? 30 : 12;
   const area = [left + pad, pad, width - pad, height - pad];
   view = { width, height, dpr, area, offset: [(area[0] + area[2] - width) / 2, 0] };
   view.scales = frame.map((f) => Math.min((area[2] - area[0]) / f.w, (area[3] - area[1]) / f.h));
   invalidate();
+}
+
+// If a device cannot keep up, the moving map is printed coarser and sharpens
+// again the moment it comes to rest. The lettering never drops.
+const pace = { last: 0, slow: 0, coarse: 1 };
+function resolution(now) {
+  if (S.anim) {
+    if (pace.last) pace.slow = pace.slow * 0.8 + (now - pace.last) * 0.2;
+    pace.last = now;
+    if (pace.slow > 22 && pace.coarse > 0.5) { pace.coarse *= 0.75; pace.slow = 14; }
+  } else {
+    pace.last = 0;
+    pace.slow = 0;
+  }
+  const dpr = draw ? Math.max(1, view.dpr * (S.anim ? pace.coarse : 1)) : view.dpr;
+  const w = Math.round(view.width * dpr), h = Math.round(view.height * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  return dpr;
 }
 
 function camera(weights) {
@@ -80,9 +97,40 @@ function camera(weights) {
   return { centre: [x, y], scale: s };
 }
 
+// The minute numerals run along whichever bearing keeps most of them on the
+// sheet and clear of the places being followed; due north when in doubt.
+const edgePos = scene.edge.pos, edgeN = scene.edge.count;
+function onSheet(k, x, y) {
+  let inside = false;
+  for (let i = 0, j = edgeN - 1; i < edgeN; j = i++) {
+    const ax = edgePos[i * 10 + 2 + 2 * k], ay = edgePos[i * 10 + 3 + 2 * k];
+    const bx = edgePos[j * 10 + 2 + 2 * k], by = edgePos[j * 10 + 3 + 2 * k];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+}
+let bearingKey = "", bearingNow = 0;
+function bearing() {
+  const key = `${S.dest}/${S.follow}`;
+  if (key === bearingKey) return bearingNow;
+  bearingKey = key;
+  const k = S.dest, busy = S.follow.map((id) => Math.atan2(byId.get(id).pos[2 + 2 * k], byId.get(id).pos[3 + 2 * k]));
+  let best = -Infinity;
+  for (let i = 0; i < 36; i++) {
+    const a = ((i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI) / 18;
+    let score = -Math.abs(a) * 0.9;
+    for (const m of [10, 20, 30, 40, 50]) if (onSheet(k, Math.sin(a) * (m + 2) * sheet.K, Math.cos(a) * (m + 2) * sheet.K)) score += 1;
+    for (const b of busy) if (Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.6) score -= 4;
+    if (Math.abs(Math.abs(a) - Math.PI / 2) < 0.45) score -= 2; // the station's own name is there
+    if (score > best) { best = score; bearingNow = a; }
+  }
+  bearingNow = { angle: bearingNow, on: [10, 20, 30, 40, 50, 60, 70].filter((m) => onSheet(k, Math.sin(bearingNow) * m * sheet.K, Math.cos(bearingNow) * m * sheet.K)) };
+  return bearingNow;
+}
+
 function captionFor(p) {
   const k = S.dest;
-  return S.fold > 0.5 ? mins(timeOf(p, k)) : `${km(away(p, k))} km`;
+  return S.fold > 0.5 ? mins(timeOf(p, k)) : `${miles(away(p, k))}`;
 }
 
 function invalidate() {
@@ -111,7 +159,7 @@ function tick(now) {
   }
   const { centre, scale } = camera(S.weights);
   const st = styleFor(scale);
-  const f = { ...view, weights: S.weights, colour: S.colour, centre, scale, style: st };
+  const f = { ...view, dpr: resolution(now), weights: S.weights, colour: S.colour, centre, scale, style: st };
   const cx = view.width / 2 + view.offset[0], cy = view.height / 2 + view.offset[1];
   const to = ([x, y]) => [cx + (x - centre[0]) * scale, cy - (y - centre[1]) * scale];
   if (draw) draw(f);
@@ -126,6 +174,7 @@ function tick(now) {
     ...f, sheet, to, unit: 1, fold: S.fold, labels, bounds: view.area,
     station: homes.map((h, i) => ({ ...h, w: S.colour[i] })),
     follow: S.follow.map((id) => ({ ...byId.get(id), caption: captionFor(byId.get(id)) })),
+    bearing: bearing(),
     travelling: S.colour.every((c) => c < 0.98), settle: calm.matches || !S.anim && !tick.fading && tick.first,
   });
   tick.first = false;
@@ -178,7 +227,7 @@ function words() {
     ? `Map of London in which distance from ${name} is journey time`
     : `Ordinary map of London, coloured by journey time from ${name}`);
   const e = data.dests[k].error, worst = byId.get(e.worst);
-  $("error").textContent = `Measured from ${name}, the typical district is drawn within ${e.median} minutes of its real journey time, and nine in ten are within ${e.p90}. The worst, ${worst.name} (${worst.code}), is ${Math.round(e.max)} minutes out.`;
+  $("error").textContent = `Measured from ${name}, half of all districts are drawn within ${minuteish(e.median)} of their TfL journey time, and nine in ten within ${e.p90}. The worst, ${worst.name} (${worst.code}), is ${Math.round(e.max)} minutes out.`;
   reading();
   table();
   const h = new URLSearchParams({ from: data.dests[k].id });
@@ -190,17 +239,15 @@ function words() {
 function reading() {
   const el = $("reading"), k = S.dest;
   el.replaceChildren();
-  if (!S.follow.length) {
-    el.textContent = "Tap anywhere on the map to follow that place as it moves.";
-    return;
-  }
+  $("plate").classList.toggle("following", S.follow.length > 0);
+  if (!S.follow.length) return;
   for (const id of S.follow) {
     const p = byId.get(id), b = document.createElement("b"), s = document.createElement("span");
     b.textContent = p.code ? `${p.name}, ${p.code}` : p.name;
     const t = timeOf(p, k), off = drawnAt(p, k) - t;
     const how = p.kind === "district" ? "" : ", read from the surface around it";
     const err = Math.abs(off) < 1.5 ? "Drawn within about a minute of that." : `Drawn ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
-    s.textContent = `${km(away(p, k))} km from ${short(k)}, ${mins(t)} door to desk${how}. ${err}`;
+    s.textContent = `${miles(away(p, k))} from ${short(k)}, ${mins(t)} door to desk${how}. ${err}`;
     s.style.cssText = "display:block;margin-bottom:10px";
     el.append(b, s);
   }
@@ -227,7 +274,7 @@ function table() {
     b.textContent = `${p.name}, ${p.code}`;
     b.onclick = () => { follow([p.id]); show(); };
     name.append(b);
-    const cells = [`${km(away(byId.get(p.id), k))} km`, `${p.t[k]} min`, `${Math.round(p.drawn[k])} min`].map((t) => {
+    const cells = [`${miles(away(byId.get(p.id), k))}`, `${p.t[k]} min`, `${Math.round(p.drawn[k])} min`].map((t) => {
       const td = document.createElement("td");
       td.textContent = t;
       return td;
@@ -363,16 +410,16 @@ function describe(f) {
   const [a, b] = f.places.map((id) => byId.get(id)), k = f.dest, name = short(k);
   switch (f.kind) {
     case "neighbours": return {
-      n: f.gap, u: "min", t: "Next door, and a world away",
-      d: `${a.name} and ${b.name} are neighbours, ${f.km} km apart. To ${name} one takes ${a.t[k]} minutes and the other ${b.t[k]}. No pair of neighbours on the sheet differs more.`,
+      n: f.gap, u: "min", t: "Neighbours, until you leave the house",
+      d: `${a.name} and ${b.name} are neighbours, ${miles(f.km)} apart. To ${name} one takes ${a.t[k]} minutes and the other ${b.t[k]}. No pair of neighbours on the sheet differs more.`,
     };
     case "farther-faster": return {
       n: `${f.ratio}×`, u: "", t: "Twice as far, and there first",
-      d: `${a.name} is ${f.km[0]} km from ${name} and ${b.name} only ${f.km[1]} km. ${a.name} still wins, ${a.t[k]} minutes to ${b.t[k]}.`,
+      d: `${a.name} is ${miles(f.km[0])} from ${name} and ${b.name} only ${miles(f.km[1])}. ${a.name} still wins, ${a.t[k]} minutes to ${b.t[k]}.`,
     };
     case "slowest": return {
-      n: f.kmh, u: "km/h", t: "So close you could wade it",
-      d: `${a.name} faces ${name} across the Thames, ${f.km} km away. Door to desk it takes ${a.t[k]} minutes, which is walking pace: the slowest ground on any of the four maps.`,
+      n: (f.kmh / MILE).toFixed(1), u: "mph", t: "Across the water, at walking pace",
+      d: `${a.name} faces ${name} across the Thames, ${miles(f.km)} away. It takes ${a.t[k]} minutes door to desk, the slowest ground on any of the four maps.`,
     };
     default: return {
       n: f.spread, u: "min", t: "The fairest place to meet",
@@ -437,9 +484,9 @@ export function poster(width = 3400) {
   });
   const cy = (top + bottom) / 2, to = ([a, b]) => [W / 2 + (a - fx) * s, cy - (b - fy) * s];
   const st = { ...styleFor(40), type: 12.5 };
-  drawPlate(x, { scene, weights, colour: S.colour, to, unit: 1, style: st });
+  drawPlate(x, { scene, weights, colour: S.colour, to, unit: 1, style: st, fine: true });
   letter(x, {
-    sheet, weights, colour: S.colour, fold: S.fold, to, unit: 1, style: st, scale: s, settle: true,
+    bearing: bearing(), sheet, weights, colour: S.colour, fold: S.fold, to, unit: 1, style: st, scale: s, settle: true,
     labels: labels.map((l) => ({ ...l, alpha: 0 })), bounds: [m / 2, top - 10, W - m / 2, bottom + 10],
     station: homes.map((h, i) => ({ ...h, w: S.colour[i] })),
     follow: S.follow.map((id) => ({ ...byId.get(id), caption: captionFor(byId.get(id)) })),
@@ -448,15 +495,16 @@ export function poster(width = 3400) {
   x.textAlign = "left";
   x.textBaseline = "alphabetic";
   x.letterSpacing = "-4px";
+  x.wordSpacing = "8px";
   x.font = face(118, 800, "condensed");
   x.fillText("London in", m - 5, 140);
   x.font = face(118, 800, minutes ? "expanded" : "extra-condensed");
   x.fillText(minutes ? "minutes" : "miles", m - 5, 236);
-  x.letterSpacing = "0px";
+  x.letterSpacing = x.wordSpacing = "0px";
   x.font = face(17, 500, "normal");
   const e = data.dests[k].error;
   const say = minutes
-    ? [`Every place sits as far from ${short(k)}`, "as it takes to get there, door to desk,", "for nine on a Monday. Rings are ten minutes", `apart. Typical error ${e.median} minutes.`]
+    ? [`Every place sits as far from ${short(k)}`, "as it takes to get there, door to desk,", "for nine on a Monday. Rings are ten minutes", `apart. Typical error, ${minuteish(e.median)}.`]
     : [`Red ground is a short journey from`, `${short(k)}, green a long one,`, "whatever the distance.", ""];
   say.forEach((t, i) => x.fillText(t, 610, 72 + i * 23));
   x.font = face(10.5, 400, "normal");

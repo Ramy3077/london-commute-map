@@ -1,6 +1,6 @@
 // Canvas 2D drawing: the lettering that floats over the live map, and the
 // whole plate again for the poster (or for browsers without WebGL 2).
-import { FOUNTAIN, INK, SHEET, blend, ink, placeLabels } from "./core.js";
+import { FOUNTAIN, INK, SHEET, blend, cover, ink, placeLabels } from "./core.js";
 
 const FACE = "Archivo, 'Helvetica Neue', Arial, sans-serif";
 export const face = (px, weight = 600, stretch = "semi-condensed") => `${weight} ${stretch} ${px}px ${FACE}`;
@@ -20,7 +20,7 @@ function trace(ctx, layer, weights, to) {
   }
 }
 
-export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S }) {
+export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S, fine = false }) {
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   const line = (layer, colourCss, width) => {
@@ -32,42 +32,43 @@ export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S }) {
   trace(ctx, scene.edge, weights, to);
   ctx.fillStyle = SHEET;
   ctx.fill();
+
+  // Each ruled line is a ribbon of cloth: its two sides are carried by the
+  // warp, so it is cut into short pieces and filled by minute.
+  const g = fine ? scene.fine() : scene.ground, row = g.nx + 1, bands = new Map();
+  const mid = (i, j, k) => {
+    const p = blend(g.pos, weights, i * 10), q = blend(g.pos, weights, j * 10);
+    return to([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
+  };
+  const minutes = (i) => colour.reduce((t, c, d) => t + c * g.time[i * 4 + d], 0);
+  for (let j = 0; j <= g.ny; j++) {
+    const side = [];
+    for (let i = 0; i <= g.nx; i++) {
+      const v = j * row + i, t = minutes(v), k = cover(t, g.sure[v]) / 2;
+      side.push([mid(v, j < g.ny ? v + row : v, k), mid(v, j ? v - row : v, k), t]);
+    }
+    for (let i = 0; i < g.nx; i++) {
+      const [a, b] = [side[i], side[i + 1]], m = Math.round((a[2] + b[2]) * 2) / 4;
+      if (!bands.has(m)) bands.set(m, new Path2D());
+      const path = bands.get(m);
+      path.moveTo(...a[0]); path.lineTo(...b[0]); path.lineTo(...b[1]); path.lineTo(...a[1]); path.closePath();
+    }
+  }
+  for (const [t, path] of bands) {
+    ctx.fillStyle = ctx.strokeStyle = css(ink(t));
+    ctx.lineWidth = 0.3 * unit; // closes the hairline seam between pieces
+    ctx.fill(path);
+    ctx.stroke(path);
+  }
   trace(ctx, scene.riverRing, weights, to);
   ctx.fillStyle = S.riverInk;
   ctx.fill();
 
-  // The ruling changes ink and weight along its length: cut it into steps.
-  const ruled = (layer, width, swell, alpha) => {
-    const steps = new Map();
-    for (let l = 0; l + 1 < layer.starts.length; l++) {
-      let last = -1;
-      for (let i = layer.starts[l]; i + 1 < layer.starts[l + 1]; i++) {
-        let t = 0;
-        for (let d = 0; d < 4; d++) t += colour[d] * (layer.time[i * 4 + d] + layer.time[i * 4 + 4 + d]) / 2;
-        const k = Math.round(t);
-        if (!steps.has(k)) steps.set(k, new Path2D());
-        const path = steps.get(k);
-        if (k !== last) path.moveTo(...to(blend(layer.pos, weights, i * 10)));
-        path.lineTo(...to(blend(layer.pos, weights, i * 10 + 10)));
-        last = k;
-      }
-    }
-    for (const [t, path] of steps) {
-      const g = Math.min(Math.max((t - 5) / 57, 0), 1), s = g * g * (3 - 2 * g);
-      ctx.strokeStyle = css(ink(t), alpha);
-      ctx.lineWidth = width * unit * (swell ? 1.55 - 0.85 * s : 1);
-      ctx.stroke(path);
-    }
-  };
-  ruled(scene.ruling, S.rule, true, 1);
-  ruled(scene.unsampled, S.rule * 0.6, false, 0.34);
   line(scene.boroughs, SHEET, S.borough);
-  ruled(scene.edge, S.rule, false, 1);
   scene.rings.forEach((set, k) => {
     if (colour[k] < 0.01) return;
     ctx.globalAlpha = colour[k];
-    for (const r of set) line(r, SHEET, S.ring * 3.2);
-    for (const r of set) line(r, INK, S.ring * (r.minutes % 20 ? 0.7 : 1.15));
+    for (const r of set) line(r, SHEET, S.ring);
     ctx.globalAlpha = 1;
   });
   line(scene.rail, SHEET, S.rail * 2.7);
@@ -121,10 +122,9 @@ export function letter(ctx, f) {
     ctx.font = face(size * 0.92, 800, "condensed");
     ctx.textAlign = "center";
     ctx.globalAlpha = ringA;
-    const [sx, sy] = to([0, 0]);
-    for (const m of [10, 20, 30, 40, 50, 60]) {
-      const y = sy - m * sheet.K * scale;
-      if (y < bounds[1] || y > bounds[3]) continue;
+    const [cx, cy] = to([0, 0]);
+    for (const m of f.bearing.on) {
+      const y = cy - Math.cos(f.bearing.angle) * m * sheet.K * scale, sx = cx + Math.sin(f.bearing.angle) * m * sheet.K * scale;
       const text = m === 10 ? "10 min" : String(m);
       const w = measure(ctx, text, ctx.font);
       ctx.fillStyle = INK;
@@ -150,17 +150,14 @@ export function letter(ctx, f) {
     claim.push({ text: p.name, sub: p.caption, x, y, font: face(big, 800, "semi-condensed"), px: big, dot: 5.5, ring: true, i });
   });
 
-  const tieA = 0.9;
   for (const c of claim) {
     if (!c.ring) continue;
-    ctx.globalAlpha = tieA;
-    for (const [w, col, dash] of [[5, SHEET, []], [2, HOT, []]]) {
+    for (const [w, col] of [[7, SHEET], [2.6, INK]]) {
       ctx.beginPath();
       ctx.moveTo(home[0], home[1]);
       ctx.lineTo(c.x, c.y);
       ctx.lineWidth = w * unit;
       ctx.strokeStyle = col;
-      ctx.setLineDash(dash);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -191,7 +188,7 @@ export function letter(ctx, f) {
     const [x, y] = to(blend(l.pos, weights));
     const font = face(size * (l.rank < 12 ? 1.06 : 0.94), l.rank < 12 ? 700 : 600, "semi-condensed");
     const w = measure(ctx, l.text, font);
-    const same = claim.some((c) => Math.hypot(c.x - x, c.y - y) < 14 * unit) || l.text === homeName;
+    const same = claim.some((c) => Math.hypot(c.x - x, c.y - y) < 14 * unit) || claim.some((c) => c.text === l.text);
     return { l, font, ax: x, x: x + 6 * unit, y: y - size * 0.6, w, h: size * 1.2, held: l.alpha > 0.5, skip: same };
   });
   const everything = [...boxes, ...taken, ...items];
