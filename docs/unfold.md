@@ -12,7 +12,7 @@
 
 ## The warp
 
-**Time surface.** Raw hexagon times are not shipped, only district medians and the 20 to 70 minute contour lines. A smooth surface is fitted to both, and each hexagon is held inside the band it was published in. Hiding a fifth of the districts at a time and predicting them gives a mean error of 2.5 to 3.2 minutes.
+**Time surface.** Raw hexagon times are not shipped, only district medians and the 20 to 70 minute contour lines. A smooth surface is fitted to both, and each hexagon is held inside the band it was published in. Hiding the medians of a fifth of the districts at a time and predicting them gives a mean error of 2.4 to 3.4 minutes. The contour lines stay visible in that test, and they were drawn from the same samples; hiding the lines through those districts as well gives 2.8 to 3.7.
 
 **Sheet.** A bicubic B-spline, so it is smooth everywhere. It is fitted to put each place at `minutes x 0.194 km` from the station, the same scale for all four maps. Places may slide sideways to make room.
 
