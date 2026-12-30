@@ -408,6 +408,7 @@ function applyRoute() {
     ? "Fastest journey, changes allowed."
     : "Single-seat rides only: one tube, rail or bus leg, walking at each end. " + (state.mode === "shared" ? "Areas where someone has none are left out." : "Faded areas have none.");
   if (state.mode === "shared") return shared.update();
+  if (!cur) return;   // nothing has loaded yet; showDest calls this again
   clearBands();
   if (!bands[r]) bands[r] = bandGroup(r);
   bands[r].addTo(map);
@@ -440,9 +441,8 @@ function showLoading() {
 }
 async function loadDest(id) {
   if (!destData[id]) {
-    const early = E.dest[id];
-    delete E.dest[id];   // so a failed early request can be retried
-    destData[id] = await (early || fetchJSON(`data/${id}.json`));
+    E.dest[id] ||= fetchJSON(`data/${id}.json`);   // one request, however many ask
+    try { destData[id] = await E.dest[id]; } finally { delete E.dest[id]; }   // a failed one can be retried
   }
   return destData[id];
 }
@@ -525,8 +525,7 @@ async function showShared(want) {
         ready: () => { $("mapLoading").hidden = true; },
       });
     }
-    if (want) shared.state = want;
-    await shared.load();
+    await shared.load(want?.people);
   } catch (e) {
     if (mine !== request) return;
     $("mapLoading").hidden = true;
@@ -534,6 +533,7 @@ async function showShared(want) {
     return;
   }
   if (mine !== request) return;
+  if (want) shared.state = want;   // only once its data is here
   clearBands();
   if (starMarker) map.removeLayer(starMarker);
   map.closePopup();
@@ -546,7 +546,7 @@ async function showShared(want) {
   fitLondon();
 }
 $("btnShared").onclick = () => { if (state.mode !== "shared") showShared(); };
-$("btnSolo").onclick = () => { if (state.mode === "shared") { map.closePopup(); showDest(state.dest?.id || store.get("dest")); } };
+$("btnSolo").onclick = () => { if (state.mode === "shared" || !cur) { map.closePopup(); showDest(state.dest?.id || store.get("dest")); } };
 
 (async function init() {
   try {

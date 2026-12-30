@@ -97,7 +97,10 @@ export function createShared(ctx) {
       rank: "total", max: CAP.start, pins: [],
     },
   };
-  const names = () => NAMES.slice(0, self.state.people.length);
+  // The people behind the result on screen. While a new destination loads, or if
+  // it fails to, this differs from self.state.people, which the controls show.
+  let drawn = self.state.people;
+  const names = () => NAMES.slice(0, drawn.length);
 
   const partial = {};
   for (const [code, d] of Object.entries(BASE.districts)) {
@@ -134,23 +137,30 @@ export function createShared(ctx) {
     $("addPerson").hidden = people.length >= Math.min(MAX_PEOPLE, MANIFEST.length);
   }
 
-  // Load anything new, then redraw. A newer change cancels an older one.
-  let turn = 0;
-  async function peopleChanged(refocus) {
-    const mine = ++turn;
+  function peopleChanged(refocus) {
     drawPeople();
     panel.querySelector(refocus)?.focus();
+    return refresh();
+  }
+  // Load anything new, then redraw. A newer change cancels an older one, and a
+  // failed download goes back to the people on screen.
+  let turn = 0;
+  async function refresh() {
+    const mine = ++turn;
+    let failed;
     try {
       await load();
     } catch (e) {
-      if (mine === turn) $("cards").innerHTML = '<p class="err">Could not load that destination. Pick it again to retry.</p>';
-      return;
+      if (mine !== turn) return;
+      failed = self.state.people.filter(p => !data[p.id]).map(p => shortName(p.id)).join(" and ");
+      self.state.people = drawn.map(p => ({ ...p }));
+      drawPeople();
     }
-    if (mine === turn && ctx.state.mode === "shared") { drawMarks(); self.update(); }
+    if (mine !== turn || ctx.state.mode !== "shared") return;
+    drawMarks(); self.update();
+    if (failed) $("people").insertAdjacentHTML("beforeend", `<p class="err" role="alert">Could not load ${esc(failed)}, so nothing has changed. Pick it again to retry.</p>`);
   }
-  async function load() {
-    await Promise.all(self.state.people.map(async p => { data[p.id] = (await ctx.loadDest(p.id)).districts; }));
-  }
+  const load = (people = self.state.people) => Promise.all(people.map(async p => { data[p.id] = (await ctx.loadDest(p.id)).districts; }));
 
   panel.addEventListener("change", ev => {
     const people = self.state.people, { dest: d, days } = ev.target.dataset;
@@ -246,7 +256,7 @@ export function createShared(ctx) {
     style: code => isPinned(code) ? { color: "#0f172a", weight: 3, fillOpacity: 0 } : { color: "#33415566", weight: 1, fillOpacity: 0 },
     info: code => {
       const a = byCode[code];
-      return `<b>${label(a)}</b><br>` + self.state.people.map((p, i) => `${NAMES[i]}, ${esc(shortName(p.id))}: <b>${mins(a.times[i])}</b>`).join("<br>");
+      return `<b>${label(a)}</b><br>` + drawn.map((p, i) => `${NAMES[i]}, ${esc(shortName(p.id))}: <b>${mins(a.times[i])}</b>`).join("<br>");
     },
     popup: code => `${self.view.info(code)}<div class="links" style="align-items:center">${pinButton(code)}${ctx.searchLinks({ code })}</div>`,
   };
@@ -254,7 +264,7 @@ export function createShared(ctx) {
   // ---------- list ----------
   function notes(a) {
     const out = [];
-    if (a.unbeaten) out.push(self.state.people.length > 2 ? "Nowhere is quicker for all of you" : "Nowhere is quicker for both of you");
+    if (a.unbeaten) out.push(drawn.length > 2 ? "Nowhere is quicker for all of you" : "Nowhere is quicker for both of you");
     if (partial[a.code]) out.push("Only part of this district is on the map");
     a.shares.forEach((s, i) => { if (ctx.state.route === "direct" && s < PATCHY) out.push(`Direct for ${NAMES[i]} from only ${Math.round(s * 100)}% of the area`); });
     return out.length ? `<div class="badges">${out.map(t => `<span class="badge">${t}</span>`).join("")}</div>` : "";
@@ -262,7 +272,7 @@ export function createShared(ctx) {
   function card(a) {
     return `<div class="card s" data-code="${esc(a.code)}">
       <div class="row"><button class="name" data-stop><span class="rank">${a.tied ? "=" : ""}${a.rank}</span>${label(a)}</button>${pinButton(a.code)}</div>
-      <div class="bars">${a.times.map((t, i) => `<span class="chip c${i}" role="img" aria-label="${NAMES[i]}, ${esc(shortName(self.state.people[i].id))}">${NAMES[i]}</span>
+      <div class="bars">${a.times.map((t, i) => `<span class="chip c${i}" role="img" aria-label="${NAMES[i]}, ${esc(shortName(drawn[i].id))}">${NAMES[i]}</span>
         <span class="bar"><i class="c${i}" style="width:${Math.min(100, t / BAR_MAX * 100)}%"></i></span><span>${t} min</span>`).join("")}</div>
       <div class="meta">${splitText(a.times, names())} ${duration(a.total)} a week between you, with a gap of ${duration(a.gap)}.</div>
       ${notes(a)}<div class="links">${ctx.searchLinks(a)}</div></div>`;
@@ -284,7 +294,7 @@ export function createShared(ctx) {
 
   // ---------- comparison ----------
   function drawCompare() {
-    const pins = self.state.pins.map(c => byCode[c]), people = self.state.people;
+    const pins = self.state.pins.map(c => byCode[c]), people = drawn;
     if (!pins.length) { $("compare").innerHTML = ""; return; }
     const out = new Set(result.excluded.map(a => a.code));
     // text(area) for each cell; the lowest value(area) in a row is ticked.
@@ -362,13 +372,6 @@ export function createShared(ctx) {
   }
   self.update = () => {
     const { people, rank, max } = self.state, col = ctx.state.route === "direct" ? 1 : 0;
-    const areas = Object.values(BASE.districts).map(d => {
-      const rows = people.map(p => data[p.id][d.code] || [null, null, 0, []]);
-      return { code: d.code, name: d.name, times: rows.map(r => r[col]), shares: rows.map(r => r[2]) };
-    });
-    result = rankAreas(areas, people.map(p => p.days), { rank, max });
-    byCode = Object.fromEntries([...result.ranked, ...result.excluded, ...result.unreachable].map(a => [a.code, a]));
-    shown = PAGE;
     panel.querySelectorAll("[data-rank]").forEach(b => b.setAttribute("aria-pressed", b.dataset.rank === rank));
     $("capRow").hidden = rank !== "cap";
     $("cap").value = max;
@@ -376,6 +379,16 @@ export function createShared(ctx) {
     $("capOut").textContent = `${max} min`;
     $("why").textContent = explain(rank, max, people.length);
     $("linkBox").hidden = true;
+    if (!people.every(p => data[p.id])) return refresh();   // comes back here once loaded
+    $("people").querySelector(".err")?.remove();
+    drawn = people.map(p => ({ ...p }));
+    const areas = Object.values(BASE.districts).map(d => {
+      const rows = people.map(p => data[p.id][d.code] || [null, null, 0, []]);
+      return { code: d.code, name: d.name, times: rows.map(r => r[col]), shares: rows.map(r => r[2]) };
+    });
+    result = rankAreas(areas, people.map(p => p.days), { rank, max });
+    byCode = Object.fromEntries([...result.ranked, ...result.excluded, ...result.unreachable].map(a => [a.code, a]));
+    shown = PAGE;
     paint(); drawBadges(); drawCompare(); drawCards(); saveURL();
     say(`${$("listTitle").textContent}.${result.ranked.length ? ` First is ${result.ranked[0].name}, ${areaOf(result.ranked[0].code).label}.` : ""}`);
   };
