@@ -1,0 +1,81 @@
+// Run with: node --test tests/*.test.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { Sheet, blend, cover, ink, miles, mins, passage, placeLabels, pull, search, stateWeights } from "../unfold/core.js";
+
+const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
+const sheet = new Sheet(data);
+const sum = (w) => w.reduce((a, b) => a + b, 0);
+
+test("the browser's spline agrees with the build", () => {
+  for (const p of data.places) {
+    if (p.n !== 1) continue; // one hexagon: the point is the district
+    const { pos } = sheet.locate(p.x, p.y);
+    p.drawn.forEach((d, k) => assert.ok(Math.abs(Math.hypot(pos[2 + 2 * k], pos[3 + 2 * k]) / sheet.K - d) < 0.1, p.id));
+  }
+});
+
+test("each station sits at zero on its own map", () => {
+  data.dests.forEach((d, k) => {
+    const { pos, time } = sheet.locate(d.x, d.y);
+    assert.ok(Math.hypot(pos[2 + 2 * k], pos[3 + 2 * k]) < 0.005);
+    assert.ok(time[k] < 5);
+  });
+});
+
+test("the first state is the ordinary map", () => {
+  const a = sheet.locate(1, 2).pos, b = sheet.locate(4, 6).pos, w = stateWeights(0, 0);
+  const [p, q] = [blend(a, w), blend(b, w)];
+  assert.ok(Math.abs(Math.hypot(q[0] - p[0], q[1] - p[1]) - 5) < 1e-5);
+});
+
+test("weights always add up to one, and passages start and end where they should", () => {
+  const all = [stateWeights(0, 0), ...[0, 1, 2, 3].map((k) => stateWeights(k, 1))];
+  for (const a of all) for (const b of all) {
+    for (let s = 0; s <= 1.02; s += 0.02) assert.ok(Math.abs(sum(passage(a, b, s)) - 1) < 1e-9);
+    assert.deepEqual(passage(a, b, 0), a);
+    assert.deepEqual(passage(a, b, 1), b);
+  }
+});
+
+test("a change of station breathes out towards geography", () => {
+  assert.ok(passage(stateWeights(1, 1), stateWeights(3, 1), 0.5)[0] > 0.25);
+});
+
+test("the pull is smooth, ends exactly, and overshoots by no more than two per cent", () => {
+  let last = 0, top = 0;
+  for (let t = 0; t <= 1; t += 1 / 240) {
+    const v = pull(t);
+    assert.ok(Math.abs(v - last) < 0.02);
+    top = Math.max(top, v);
+    last = v;
+  }
+  assert.equal(pull(1), 1);
+  assert.ok(top > 1.01 && top <= 1.0201);
+});
+
+test("ink runs from red to green and thins with time", () => {
+  assert.ok(ink(0)[0] > 200 && ink(75)[1] > ink(75)[0]);
+  assert.ok(cover(5) > cover(30) && cover(30) > cover(60) && cover(30, 0) < cover(60));
+});
+
+test("labels never overlap and keep their order of importance", () => {
+  const box = (x, y) => ({ x, y, w: 50, h: 12 });
+  assert.deepEqual(placeLabels([box(0, 0), box(20, 5), box(80, 0), box(990, 0)], [0, 0, 1000, 1000]), [true, false, true, false]);
+});
+
+test("search finds names, postcodes and stations", () => {
+  const index = [...data.places, ...data.stations];
+  assert.equal(search(index, "n16")[0].name, "Stoke Newington");
+  assert.equal(search(index, "peck")[0].name, "Peckham");
+  assert.ok(search(index, "kings cross").length > 0);
+  assert.deepEqual(search(index, "   "), []);
+  assert.deepEqual(search(index, "zzz"), []);
+});
+
+test("words", () => {
+  assert.equal(miles(1.609344), "1.0 mile");
+  assert.equal(miles(9.9), "6.2 miles");
+  assert.equal(mins(1.2), "1 minute");
+});
