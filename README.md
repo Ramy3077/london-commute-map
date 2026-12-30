@@ -19,6 +19,14 @@ A map of how long a door-to-desk commute to a London station takes from across t
 
 There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it.
 
+## London in minutes
+
+`unfold.html` redraws the same data so that distance means time: press the button and the map stretches until every place sits as far from the station as it takes to get there.
+
+![London redrawn so that distance from Canary Wharf is journey time](docs/unfold.png)
+
+Half of all districts are drawn within about a minute of their TfL time and nine in ten within about three, without the sheet ever folding over itself. `uv run build_unfold.py` rebuilds its data from the files already in `data/` (about ten seconds, no key). How it works, what was decided and what it cannot do: [docs/unfold.md](docs/unfold.md).
+
 ## How the pipeline works
 
 `build.py` produces the files in `data/`. Run `uv run build.py` for every destination, or `uv run build.py --dest kings-cross` for one (dependencies are declared inline, so there is nothing to install first).
@@ -45,7 +53,7 @@ There is no server. The page is `index.html` plus pre-built JSON in `data/`: `ba
 
 ## Tests
 
-`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, cache-key invalidation). CI runs the same on every push.
+`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, cache-key invalidation). `node --test tests/*.test.mjs` runs the ones for `unfold.html`. CI runs both on every push. `tests/unfold_browser.cjs` drives that page in Chromium and is run by hand.
 
 ## Notes and limits
 
@@ -58,6 +66,7 @@ There is no server. The page is `index.html` plus pre-built JSON in `data/`: `ba
 - Journey times, stations and zones: **Powered by TfL Open Data**, used under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Contains OS data &copy; Crown copyright and database rights.
 - Map data and tiles &copy; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Reverse geocoding by OpenStreetMap Nominatim.
 - Postcode district outlines: [missinglink/uk-postcode-polygons](https://github.com/missinglink/uk-postcode-polygons).
+- `unfold.html` only: river and borough edges from Office for National Statistics boundaries (December 2013), Open Government Licence v3.0, via [martinjc/UK-GeoJSON](https://github.com/martinjc/UK-GeoJSON). Rail alignments &copy; OpenStreetMap contributors, prepared by Oliver O'Brien ([oobrien/vis](https://github.com/oobrien/vis)); `data/unfold-geo.json` is derived from them and is available under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Type: [Archivo](https://github.com/Omnibus-Type/Archivo), SIL Open Font Licence.
 - Map rendering: [Leaflet](https://leafletjs.com).
 
 ## Licence
