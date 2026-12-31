@@ -25,7 +25,7 @@ const late = () => net.about.test.groups[S.people.length < 4 ? 0 : 1].late;
 const spanAll = m => { const [lo, hi] = late(); return m ? `${Math.max(1, m + lo)}–${m + hi}` : "0"; };
 const inWords = r => r.replace("–", " to ") + " minutes";
 const roughly = total => Math.round(total / 5) * 5;
-const covers = "This covers the Tube, DLR, Overground, Elizabeth line and National Rail, out to roughly zone 4 or 5.";
+const covers = "This covers the Tube, DLR, Overground, Elizabeth line and most National Rail, out to roughly zone 4 or 5. If yours is missing, try the next one along.";
 const mins = n => `${n} ${n === 1 ? "minute" : "minutes"}`;
 const tripFrom = s => { if (!trips.has(s)) trips.set(s, core.travel(graph, s)); return trips.get(s); };
 const strandsFrom = s => { if (!strands.has(s)) strands.set(s, map.strands(graph, tripFrom(s))); return strands.get(s); };
@@ -245,7 +245,7 @@ function render() {
     : `${several ? `At ${esc(nameOf(r.place))}, the` : "The"} longest journey should be <b>${inWords(spanAll(r.now.worst))}</b>.`;
   const left = r.count - r.group.length;
   $("close").hidden = !several;
-  $("close").textContent = `Too close to call: these are within ${core.CLOSE} minutes${S.mode === "fair" ? "" : " a person"} of each other, less than the estimates can be out by.${left ? ` Another ${left === 1 ? "station" : `${left} stations`}${r.group.length < 4 ? " close by" : ""} ${left === 1 ? "is" : "are"} as good.` : ""}`;
+  $("close").textContent = `Too close to call: these are within ${core.CLOSE} minutes${S.mode === "fair" ? "" : " a person"} of each other, less than the estimates can be out by.${left ? ` Another ${left === 1 ? "station" : `${left} stations`}${r.group.length < 4 ? " close by" : ""} ${left === 1 ? "looks" : "look"} as good.` : ""}`;
   $("back").hidden = inGroup;
   $("back").textContent = r.group.length > 1 ? "Back to the good places" : `Back to ${nameOf(r.best.station)}`;
   $("period").innerHTML = `<b>These are weekday-morning times.</b> Evening and weekend trains run differently, so <a target="_blank" rel="noopener" href="https://tfl.gov.uk/plan-a-journey/">check with TfL</a> for your day, and for the last train home.`;
@@ -534,6 +534,7 @@ function about() {
 <p>Then random groups of two to eight chose between those places. This is how often each way of choosing found the fairest by TfL's own times, how often it came within ${core.CLOSE} minutes, and how many minutes it added to the longest journey on average.</p>
 <table><thead><tr><th scope="col">Way of choosing</th><th scope="col">Fairest</th><th scope="col">Within ${core.CLOSE}</th><th scope="col">Added</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>
 <p>Bigger groups are harder: ${small.rules["Fair Ground"].near}% within ${core.CLOSE} minutes for two or three people, ${big.rules["Fair Ground"].near}% for four or more. The good places listed included the real fairest ${all.group.held}% of the time.</p>
+<p>The page itself chooses from all ${net.stations.length} stations. That is harder than choosing from ${test.places}, and couldn't be tested, so expect it to find the very fairest less often than this.</p>
 <p>The longest journey usually ran ${big.usual} minutes over the estimate in groups of four or more, so its range leans late. Checked on other stations, that range held ${big.lateHolds}% of the time.</p>
 <p><b>Evenings and weekends aren't covered.</b> There is no data here on them or on last trains, and the best place may change.</p>
 <p><b>Fairest</b> means the shortest longest journey, then the least total. <b>Least total</b> adds everyone's minutes together. Suggestions are at least ${core.APART_KM} km apart. Brighter lamps on the map are better places by whichever you've picked. A journey runs from the street at one station to the street at the other.</p>`;

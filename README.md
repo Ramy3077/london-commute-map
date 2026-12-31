@@ -93,6 +93,7 @@ They are **estimates** for a weekday arrival at 09:00. There is no data here on 
 
 - **The longest journey runs over.** The best-looking place is partly a lucky guess, so the real longest journey was usually 4 minutes over the estimate in groups of four or more. The page shows a range that leans late, set from the test: up to 9 minutes over. Set on half the homes and checked on the other half, such ranges held 70 to 81% of the time, not the 80% aimed for in every case.
 - **Three test homes couldn't be scored.** Hayes, Isleworth and New Barnet have no trains in the learning journeys, so the page leaves them out, along with St Helier and St Johns.
+- **The test offered 24 places; the page offers all 476 stations.** There are no TfL times to score that wider choice, and it is harder, so expect the page to find the very fairest station less often than 47%.
 - With 23 homes the ranges are wide. They cover a different choice of homes, not a different choice of places.
 - It suggests stations, not venues.
 
