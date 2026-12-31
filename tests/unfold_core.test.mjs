@@ -191,3 +191,14 @@ test("both papers keep their lettering readable", () => {
     assert.ok((a + 0.05) / (b + 0.05) > 7);
   }
 });
+
+test("the film's MP4 boxes add up and point at the first frame", async () => {
+  const { mp4 } = await import("../unfold/clip.js");
+  const samples = [{ data: new Uint8Array([9, 8, 7]), key: true }, { data: new Uint8Array([6, 5]), key: false }];
+  const b = new Uint8Array(await mp4(samples, { width: 540, height: 676, fps: 30, codec: { type: "avc1", config: new Uint8Array(0), full: true } }).arrayBuffer());
+  const v = new DataView(b.buffer), name = (i) => String.fromCharCode(...b.subarray(i + 4, i + 8)), top = [];
+  for (let i = 0; i < b.length; i += v.getUint32(i)) top.push(name(i));
+  assert.deepEqual(top, ["ftyp", "moov", "mdat"]);
+  const stco = b.findIndex((_, i) => name(i) === "stco");
+  assert.deepEqual([...b.subarray(v.getUint32(stco + 16))], [9, 8, 7, 6, 5]);
+});

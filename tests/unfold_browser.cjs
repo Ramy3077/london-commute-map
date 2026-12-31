@@ -85,6 +85,31 @@ const out = process.argv[2];
       check("interrupted journeys settle");
     })(),
     (async () => {
+      const p = await open({ ...wide, reducedMotion: "no-preference" });
+      assert.equal(await p.evaluate(() => location.hash), "");
+      await p.waitForFunction(() => window.unfold.S.demo.length === 2 && window.unfold.S.fold === 1, null, { timeout: 40000 });
+      await p.waitForFunction(() => window.unfold.S.demo.length === 0 && location.hash, null, { timeout: 40000 });
+      assert.match(p.url(), /from=liverpool-street&in=minutes/);
+      check("the opening plays and hands over");
+    })(),
+    (async () => {
+      const p = await open({ ...wide, reducedMotion: "no-preference" });
+      await p.keyboard.press("Tab");
+      assert.deepEqual(await p.evaluate(() => [window.unfold.S.inked, window.unfold.S.demo.length, document.body.className]), [2, 0, ""]);
+      check("any key ends the opening at once");
+      await p.focus('#papers input[value="day"]');
+      await p.keyboard.press("ArrowRight");
+      assert.match(p.url(), /paper=night/);
+      assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).backgroundColor && document.documentElement.dataset.paper), "night");
+      check("night paper by keyboard, kept in the link");
+      if (process.env.FILM) { // slow without a graphics chip
+        const film = await p.evaluate(async () => { const b = await window.unfold.clip(() => {}); return [b.type, b.size]; });
+        assert.match(film[0], /^video\//);
+        assert.ok(film[1] > 500000);
+        check(`film ${film}`);
+      }
+    })(),
+    (async () => {
       const ctx = await browser.newContext(wide);
       await ctx.addInitScript(() => {
         const g = HTMLCanvasElement.prototype.getContext;
