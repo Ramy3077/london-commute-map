@@ -101,7 +101,7 @@ export function rankAreas(areas, days, { rank = "total", limits = [], central = 
     ...(!central && isCentral(a.code) ? [{ why: "central" }] : []),
   ];
   // The best possible trip is judged among places you could actually choose.
-  const best = Math.min(...scored.filter(a => !own(a).length).map(a => a.average));
+  const best = Math.min(...scored.filter(a => !own(a).length && !Number.isNaN(above(a))).map(a => a.average));
   const outs = a => {
     const rules = own(a);
     return !rules.length && rank === "fair" && a.average > best + FAIR_SLACK + 1e-9 ? [{ why: "far", by: a.average - best }] : rules;
@@ -125,12 +125,15 @@ export function rankAreas(areas, days, { rank = "total", limits = [], central = 
   }
   unplaced.push(...inside.filter(a => Number.isNaN(above(a))).map(a => ({ ...a, lacks: ["cost"] })));
   for (const a of ranked) a.unbeaten = !scored.some(b => beats(b.times, a.times));
+  // A place with no figure for something that counts would still not be placed.
+  const lacking = a => rank === "mix" && criteria.some(c => weights[c.id] > 0 && !Number.isFinite(c.of(a)));
+  const able = scored.filter(a => (central || !isCentral(a.code)) && !Number.isNaN(above(a)) && !lacking(a));
   return {
     ranked, unplaced, unreachable,
     excluded: scored.map(a => ({ ...a, outs: outs(a) })).filter(a => a.outs.length).sort(order),
     closest: {
-      mins: least(scored.filter(a => central || !isCentral(a.code)).filter(a => above(a) === 0).map(over)),
-      cost: least(scored.filter(a => central || !isCentral(a.code)).filter(a => over(a) === 0).map(above).filter(isFinite)),
+      mins: least(able.filter(a => above(a) === 0).map(over)),
+      cost: least(able.filter(a => over(a) === 0).map(above)),
     },
   };
 }

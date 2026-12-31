@@ -10,9 +10,11 @@ export const homeName = id => ({
   flat: "a flat", house: "a house",
 }[id]);
 
-// "£2,000" or "2000 " as typed. Anything else is no budget.
+// "£2,000", "2k", "0.55m" or "2000 pcm" as typed. Anything else is no budget.
 export function readBudget(text, max) {
-  const n = Number(String(text).replace(/[£,\s]/g, ""));
+  const plain = String(text).replace(/[£,\s]/g, "");
+  const m = /^(\d+(?:\.\d+)?)(k|m)?(?:pcm|pm|amonth|permonth)?$/i.exec(plain);
+  const n = m ? m[1] * ({ k: 1e3, m: 1e6 }[m[2]?.toLowerCase()] ?? 1) : Number(plain);
   return Number.isFinite(n) && n > 0 ? Math.min(max, Math.round(n)) : 0;
 }
 
@@ -56,9 +58,13 @@ export function outText(outs, people, cost) {
   }).join(" ");
 }
 
+// The budget is compared with an average, so a near miss is hardly a miss.
+export const justOver = (a, budget) => a.outs.length === 1 && a.outs[0].why === "budget" && a.outs[0].by <= budget * 0.05;
+export const justOverText = n => (n ? `${n} more ${n === 1 ? "is" : "are"} within 5% of your budget, first under \u201cdropped out\u201d.` : "");
+
 // When nothing qualifies: the smallest change that would let somewhere in.
 export function nearestText({ mins, cost }) {
-  const ways = [mins > 0 && `${mins} more minutes on the time limit`, cost > 0 && `${pounds(cost)} more on the budget`].filter(Boolean);
+  const ways = [mins > 0 && `${mins} more minute${mins === 1 ? "" : "s"} on the time limit`, cost > 0 && `${pounds(cost)} more on the budget`].filter(Boolean);
   return ways.length ? `Nowhere fits everything you set. The smallest change that would let somewhere in is ${ways.join(", or ")}.`
     : "Nowhere fits everything you set. Relax more than one of your limits.";
 }

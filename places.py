@@ -201,7 +201,7 @@ def rent_layers(rents, month, homes_in, fetched):
             "method": "Average monthly rent in the borough where most of the district's sales are.",
             "caveat": "It covers people already renting as well as new lets, so a home on the market now may cost more. "
                       "The City of London has no figure.",
-            "short": "Rent is one average for the whole borough, and covers existing tenancies as well as new lets.",
+            "short": "Rent is a borough average that includes existing tenancies, so homes on the market may cost more.",
             "values": {c: rents[b[0]][key] for c, b in known.items()},
             "boroughs": {c: [title(b[0]), b[1]] for c, b in known.items()},
         })
@@ -230,6 +230,12 @@ def quantile(xs, q):
     return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * (at - lo)
 
 
+SHORT_SOLD = {
+    "flat": "Prices are 2025 medians for flats of every size, nearly all leasehold. Service charges are extra.",
+    "house": "Prices are 2025 medians for houses of every size.",
+}
+
+
 def sale_layer(key, label, kinds, sales, fetched):
     values, counts, middle = {}, {}, {}
     for code, rows in sales.items():
@@ -249,7 +255,7 @@ def sale_layer(key, label, kinds, sales, fetched):
         "method": f"Median of standard sales, old and new homes of every size. Under {MIN_SALES} sales there is no figure, "
                   f"and under {THIN_SALES} it is marked as thin.",
         "caveat": "Some late 2025 sales may not be registered yet, so counts and prices can still move.",
-        "short": "Sale prices are for 2025, and some late sales may still be missing.",
+        "short": SHORT_SOLD[key],
         "values": values, "counts": counts, "middle": middle,
     }
 
