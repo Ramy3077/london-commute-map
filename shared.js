@@ -174,7 +174,7 @@ export function parseShared(hash, knownDests, knownCodes, layers = []) {
   const q = new URLSearchParams(String(hash).replace(/^#/, ""));
   if (!q.has("shared")) return null;
   // Links from before each person had a limit: one limit for everyone.
-  const shared = q.get("rank") === "cap" ? limitOf(q.get("max") ?? 40) : 0;
+  const shared = q.get("rank") === "cap" ? snap(q.get("max"), LIMIT, 40) : 0;
   const people = [];
   for (const part of q.get("shared").split(",")) {
     const [id, days, extra, limit] = part.split(":");

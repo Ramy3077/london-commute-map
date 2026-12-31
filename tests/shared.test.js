@@ -172,6 +172,10 @@ test("links made before each person had a limit still mean the same", () => {
   const s = parseShared("#shared=kings-cross:3,canary-wharf:5&rank=cap&max=35&route=direct&pin=E3,N1", DESTS, CODES);
   assert.deepEqual([s.rank, s.people.map(p => p.limit), s.route, s.pins], ["total", [35, 35], "direct", ["E3", "N1"]]);
   assert.equal(parseShared("#shared=&rank=cap", DESTS, CODES).people[0].limit, 40);
+  // A damaged limit fell back to 40, or to the lowest on offer. It never meant "no limit".
+  for (const [max, limit] of [["abc", 40], ["-3", 40], ["0", 15], ["999", 75]]) {
+    assert.equal(parseShared(`#shared=kings-cross&rank=cap&max=${max}`, DESTS, CODES).people[0].limit, limit, max);
+  }
 });
 
 test("a single-destination link is not shared state", () => {
