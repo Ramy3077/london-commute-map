@@ -79,7 +79,7 @@ A fitted straight line picks the same places as "nearest to whoever is furthest 
 
 ### Does it work when friends actually meet?
 
-**On a Friday evening, yes: as well as on a Monday morning. On a Saturday with engineering works, no better than a simple rule.** The model only ever learned Monday mornings and was not changed for this. The 23 homes and 16 places were fixed before any of these times were fetched. Brackets are 95% ranges.
+**On a Friday evening, yes: as well as on a Monday morning. On a Saturday with engineering works it does worse, with no clear lead over the simplest rules.** The model only ever learned Monday mornings and was not changed for this. The 23 homes and 16 places were fixed before any of these times were fetched. Brackets are 95% ranges.
 
 | Groups of 2 to 8, choosing between 16 places | Friday, arriving 19:30 | Monday, arriving 09:00 |
 |---|---|---|
@@ -100,9 +100,9 @@ On Friday its lead over every simple rule is larger than chance for coming withi
 | Nearest to whoever is furthest away | 20% | 39% | 5.3 |
 | Nearest the middle | 22% | 40% | 5.8 |
 
-That Saturday had the fewest closures of the four checked, but the Central, Piccadilly, Mildmay and Waterloo & City lines still had planned work. It is one disrupted day, not a typical Saturday. Journeys ran 3.2 minutes over the estimate on average, and the page's range for the longest journey held 58% of the time, against 80% on the Friday. The page knows nothing about closures.
+That Saturday had the fewest closures of the four checked, but the Central, Piccadilly, Mildmay and Waterloo & City lines still had planned work. It is one disrupted day, not a typical Saturday. Journeys ran 3.2 minutes over the estimate on average, and the page's range for the longest journey held 58% of the time, against 80% on the Friday and 90% on the Monday, whose times it was set from. The page knows nothing about closures.
 
-The page's times stay weekday-morning ones, and it says so. On the learning journeys, Friday was 0.4 minutes quicker than the model on average, so an evening version would change nothing worth showing. One Friday and one Saturday were tested. Late nights, Sundays and last trains weren't.
+The page's times stay weekday-morning ones, and it says so. On the learning journeys, Friday was 0.4 minutes quicker than the model on average, so an evening version would change nothing worth showing. One Friday and one Saturday were tested. Ordinary Saturdays, Sundays, late nights and last trains weren't.
 
 ### Is the detailed model worth having?
 
