@@ -225,7 +225,7 @@ function render() {
     p.row.querySelector(".x").setAttribute("aria-label", `Remove ${tag(p)}, from ${nameOf(p.station)}`);
     p.row.classList.toggle("far", !!r && r.now.gap > 0 && r.now.each[i] === r.now.worst);
     const longest = r && r.now.gap > 0 && r.now.each[i] === r.now.worst;
-    p.row.querySelector(".min").innerHTML = r ? `${r.now.each[i]}<small> min</small><em>${longest ? "longest" : span1(r.now.each[i])}</em>` : "";
+    p.row.querySelector(".min").innerHTML = r ? `${r.now.each[i]}<small> min</small><em>${longest ? `longest, ${spanAll(r.now.worst)}` : span1(r.now.each[i])}</em>` : "";
     p.row.querySelector(".bulbs").style.setProperty("--span", span);
     p.row.querySelector(".bulbs").hidden = !r;
   });
@@ -248,23 +248,13 @@ function render() {
   $("close").textContent = `Too close to call: these are within ${core.CLOSE} minutes${S.mode === "fair" ? "" : " a person"} of each other, less than the estimates can be out by.${left ? ` Another ${left === 1 ? "station" : `${left} stations`}${r.group.length < 4 ? " close by" : ""} ${left === 1 ? "looks" : "look"} as good.` : ""}`;
   $("back").hidden = inGroup;
   $("back").textContent = r.group.length > 1 ? "Back to the good places" : `Back to ${nameOf(r.best.station)}`;
-  $("period").innerHTML = `<b>These are weekday-morning times.</b> Evening and weekend trains run differently, so <a target="_blank" rel="noopener" href="https://tfl.gov.uk/plan-a-journey/">check with TfL</a> for your day, and for the last train home.`;
+  $("period").innerHTML = `<b>These are weekday-morning times.</b> They held up on a Friday evening, but not on a Saturday with engineering works, so <a target="_blank" rel="noopener" href="https://tfl.gov.uk/plan-a-journey/">check with TfL</a> for your day, and for the last train home.`;
 
   for (const b of $("modes").children) {
     const m = b.dataset.mode;
     b.setAttribute("aria-pressed", String(S.mode === m));
     b.querySelector("small").textContent = m === "fair" ? `longest ${spanAll(r.fair.worst)} min` : `about ${roughly(r.total.total)} min in all`;
   }
-  $("trade").hidden = false;
-  if (core.good([r.fair, r.total], "fair", n).length === 2) $("trade").textContent = `${nameOf(r.total.station)} does well on both: longest ${spanAll(r.total.worst)}, about ${roughly(r.total.total)} in all.`;
-  else {
-    const saves = r.fair.total - r.total.total, hit = r.total.each.indexOf(r.total.worst), p = S.people[hit];
-    const them = p.name || `${LETTERS[p.crew]}, from ${nameOf(p.station)},`;
-    $("trade").textContent = S.mode === "fair"
-      ? `${nameOf(r.total.station)} would save about ${mins(saves)} between you, but ${them} would travel about ${r.total.worst} instead of ${r.fair.each[hit]}.`
-      : `${nameOf(r.fair.station)} costs about ${mins(saves)} more between you, but the longest journey drops from about ${r.total.worst} to ${r.fair.worst}.`;
-  }
-
   const key = document.activeElement?.closest?.("#otherList") && document.activeElement.dataset.station;
   $("otherList").innerHTML = r.more.map(o => {
     const marks = o.each.map((m, i) => ({ m, crew: S.people[i].crew })).sort((a, b) => a.m - b.m);
@@ -277,7 +267,8 @@ function render() {
     return `<button class="other" data-station="${o.station}" aria-pressed="${o.station === r.place}"><b>${esc(nameOf(o.station))}</b><span>longest ${spanAll(o.worst)}</span><svg viewBox="0 0 330 26" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M4 13H326" stroke="#2b5a52" stroke-width="2"/>${dots.map(([x, c]) => badge(c, LETTERS[c]).replace("<svg ", `<svg x="${((x - over) * 3.3 - 11).toFixed(1)}" y="2" width="22" height="22" `)).join("")}</svg></button>`;
   }).join("");
   if (key) $("otherList").querySelector(`[data-station="${key}"]`)?.focus();
-  $("others").hidden = !r.more.length;
+  // With three or four good places to choose from, more would only be in the way.
+  $("others").hidden = !r.more.length || r.group.length > 2;
 
   const fields = $("nameFields");
   if (fields.dataset.crew !== S.people.map(p => p.crew).join()) {
@@ -529,14 +520,17 @@ function about() {
   const { apart, learned, test } = net.about, all = test.groups.at(-1), ours = all.rules["Fair Ground"], [small, big] = test.groups;
   const row = ([k, name]) => { const x = all.rules[k]; return x ? `<tr><th scope="row">${name}</th><td>${x.same}%</td><td>${x.near}%</td><td>${x.extra}</td></tr>` : ""; };
   const fixed = Object.keys(all.rules).at(-1), rows = [["Fair Ground", "Fair Ground"], ["Nearest for the furthest person", "Nearest to whoever is furthest away"], ["Nearest to the middle", "Nearest the middle"], ["Always Liverpool Street", "Always Liverpool Street"], [fixed, `${fixed}, the best fixed answer`]];
+  const { friday, saturday, monday } = test.later, on = d => d.groups.at(-1).rules, us = "Fair Ground";
   $("about").innerHTML = `<p>They are estimates. A model of the network learned from ${learned.toLocaleString("en-GB")} journeys in TfL's journey planner, for a weekday arrival at 9am.</p>
 <p>It was tested on journeys it had never seen, from ${test.homes} stations to ${test.places} meeting places. One journey was out by ${test.minutes.ours.mean} minutes on average, and within ${give()} minutes ${test.inside}% of the time.</p>
 <p>Then random groups of two to eight chose between those places. This is how often each way of choosing found the fairest by TfL's own times, how often it came within ${core.CLOSE} minutes, and how many minutes it added to the longest journey on average.</p>
 <table><thead><tr><th scope="col">Way of choosing</th><th scope="col">Fairest</th><th scope="col">Within ${core.CLOSE}</th><th scope="col">Added</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>
 <p>Bigger groups are harder: ${small.rules["Fair Ground"].near}% within ${core.CLOSE} minutes for two or three people, ${big.rules["Fair Ground"].near}% for four or more. The good places listed included the real fairest ${all.group.held}% of the time.</p>
-<p>The page itself chooses from all ${net.stations.length} stations. That is harder than choosing from ${test.places}, and couldn't be tested, so expect it to find the very fairest less often than this.</p>
+<p><b>This page chooses from all ${test.wide.stations} stations, not ${test.places}, which is harder.</b> There it probably finds the very fairest roughly ${Math.round(test.wide.same / 5) * 5}% of the time and adds about ${Math.round(test.wide.extra)} minutes. That is an estimate from the test's errors, not a measurement.</p>
+<p>Five averages on the same rail map pick as well as this model does. Its detail is only there for closer times: out by ${test.minutes.ours.mean} minutes, against ${test.minutes.five.mean}.</p>
 <p>The longest journey usually ran ${big.usual} minutes over the estimate in groups of four or more, so its range leans late. Checked on other stations, that range held ${big.lateHolds}% of the time.</p>
-<p><b>Evenings and weekends aren't covered.</b> There is no data here on them or on last trains, and the best place may change.</p>
+<p><b>Friday evening works as well as Monday morning.</b> The times are learned from Monday mornings only, then tested on TfL's times for arriving at 7:30pm on Friday 15 January 2027. Choosing between 16 places, it came within ${core.CLOSE} minutes of the fairest ${on(friday)[us].near}% of the time, against ${on(monday)[us].near}% on the Monday. The place nearest the middle managed ${on(friday)["Nearest to the middle"].near}%.</p>
+<p><b>A disrupted Saturday doesn't.</b> For 2pm on Saturday 30 January 2027 it managed ${on(saturday)[us].near}% and added ${on(saturday)[us].extra} minutes, no clear improvement on the place nearest the middle. The Central, Piccadilly, Mildmay and Waterloo &amp; City lines had planned work, so this is not a typical Saturday. Late nights, Sundays and last trains weren't tested.</p>
 <p><b>Fairest</b> means the shortest longest journey, then the least total. <b>Least total</b> adds everyone's minutes together. Suggestions are at least ${core.APART_KM} km apart. Brighter lamps on the map are better places by whichever you've picked. A journey runs from the street at one station to the street at the other.</p>`;
 }
 

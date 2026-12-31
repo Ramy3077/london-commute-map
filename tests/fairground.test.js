@@ -189,8 +189,27 @@ test("what the page says about its accuracy is what the test found", () => {
   assert.ok(judged.homes >= 20 && judged.minutes.ours.n >= 400 && judged.places === 24);
   assert.ok(judged.minutes.ours.mean < judged.minutes.line.mean && judged.inside >= 80);
   // The page's table claims a win. If a new build loses to a simple rule, the page has to change.
-  for (const [k, v] of Object.entries(judged.verdict)) assert.equal(v, "better", k);
+  const { "Same rail map, five averages": five, ...simple } = judged.verdict;
+  assert.ok(Object.keys(simple).length >= 5);
+  for (const [k, v] of Object.entries(simple)) assert.equal(v, "better", k);
+  // It also says the detailed fit chooses no better than five averages, but times better.
+  assert.equal(five, "no clear difference");
+  assert.ok(judged.minutes.ours.mean < judged.minutes.five.mean && judged.inside > judged.fiveInside);
+  assert.ok(judged.wide.same < judged.groups.at(-1).rules["Fair Ground"].same);
   judged.groups.forEach(g => assert.ok(g.late[0] <= g.usual && g.usual <= g.late[1]));
+});
+
+test("what the page says about Friday and Saturday is what was found", () => {
+  const { friday, saturday, monday } = net.about.test.later, us = d => d.groups.at(-1).rules["Fair Ground"];
+  assert.deepEqual([friday.date, saturday.date], ["20270115", "20270130"]);
+  // Friday: as good as Monday, and clearly better than the simple rules.
+  assert.ok(us(friday).near >= us(monday).near - 3 && us(friday).extra <= us(monday).extra + 0.5);
+  const { "Same rail map, five averages": five, ...simple } = friday.verdict;
+  for (const [k, v] of Object.entries(simple)) assert.equal(v, "better", k);
+  assert.ok(five);
+  // Saturday: worse, no clear lead over the place nearest the middle, and disrupted.
+  assert.ok(us(saturday).near < us(friday).near && saturday.verdict["Nearest to the middle"] === "no clear difference");
+  assert.deepEqual(saturday.closures, ["central", "mildmay", "piccadilly", "waterloo-city"]); assert.deepEqual(friday.closures, []);
 });
 
 test("fast trains are drawn along joined-up track", () => {

@@ -19,6 +19,7 @@
 // done again without them, and the quarter is predicted. Then the next quarter.
 import { readFileSync, writeFileSync } from "node:fs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { plain } from "./plain.mjs";
 import { BOARD, BUS, EXIT, WALK, buildGraph, travel, km, slug } from "../fairground/core.js";
 import { AKA, ORDER_DATE, load, readBase } from "./stations.mjs";
 import { RAW, readRaw } from "./raw.mjs";
@@ -147,7 +148,25 @@ function fit(rows, pull) {
   return withBoards(network(p, access), p);
 }
 
-return { lines, hops, stations, idx, S, runs, journeys, legs, lineIds, served, fit };
+// The same map and trains with five averages for the whole of London and nothing
+// else: minutes a stop, a km of track, a change, a km on foot, and to set out.
+// It is the rival the detailed fit has to beat to be worth having.
+function fitPlain(rows) {
+  const LIMIT = { stop: [0, 4], km: [0, 4], change: [0, 20], walk: [11, 24], first: [0, 25] };
+  const cost = p => mean(guess(plain({ stations, lines, hops }, p), idx, rows).map((g, i) => Math.abs(g - rows[i].min)));
+  let p = { stop: 1.2, km: 1.2, change: 6, walk: 14, first: 8 }, best = cost(p);
+  // Finds every route afresh for each try, so there is no guessing which way people go.
+  for (const size of [0.4, 0.15, 0.05]) for (let again = true; again;) {
+    again = false;
+    for (const k of Object.keys(p)) for (const way of [1, -1]) {
+      const [lo, hi] = LIMIT[k], q = { ...p, [k]: Math.min(hi, Math.max(lo, p[k] + way * size * (k === "stop" || k === "km" ? 1 : 5))) }, c = cost(q);
+      if (c < best - 1e-4) { p = q; best = c; again = true; }
+    }
+  }
+  return Object.fromEntries(Object.entries(p).map(([k, v]) => [k, +v.toFixed(2)]));
+}
+
+return { fitPlain, lines, hops, stations, idx, S, runs, journeys, legs, lineIds, served, fit };
 }
 
 // ---------- what the learning journeys say about each other ----------
@@ -157,16 +176,20 @@ const guess = (net, idx, rows) => { const g = buildGraph(net), t = new Map(); re
 const PULLS = [2, 4, 8, 1e6], FOLDS = 4;
 if (!isMainThread) {
   const k = workerData, held = lessons.filter((_, i) => i % FOLDS === k), part = learnFrom(lessons.filter((_, i) => i % FOLDS !== k));
-  parentPort.postMessage(PULLS.map(pull => guess(part.fit(part.journeys, pull), part.idx, held).map((g, i) => [g, held[i].min, held[i].from, held[i].to])));
+  const nets = [...PULLS.map(pull => part.fit(part.journeys, pull)), plain(part, part.fitPlain(part.journeys))];
+  parentPort.postMessage(nets.map(net => guess(net, part.idx, held).map((g, i) => [g, held[i].min])));
 } else {
 const parts = await Promise.all(Array.from({ length: FOLDS }, (_, k) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: k, argv: process.argv.slice(2) }).once("message", ok).once("error", no))));
-const { lines, hops, stations, idx, S, runs, journeys, legs, lineIds, served, fit } = learnFrom(lessons);
+const { lines, hops, stations, idx, S, runs, journeys, legs, lineIds, served, fit, fitPlain } = learnFrom(lessons);
 const miss = (net, rows) => guess(net, idx, rows).map((g, i) => g - rows[i].min);
 const unseen = PULLS.map((_, i) => parts.flatMap(p => p[i]).filter(([g]) => g !== null));
 const tried = PULLS.map((pull, i) => [pull, mean(unseen[i].map(([g, m]) => Math.abs(g - m))), i]).sort((a, b) => a[1] - b[1]);
 const [pull, , chosen] = tried[0], apart = unseen[chosen];
+const five = fitPlain(journeys), fivePart = parts.flatMap(p => p[PULLS.length]).filter(([g]) => g !== null);
+const holding = (list, w) => mean(list.map(([g, m]) => +(Math.abs(g - m) <= w)));
+console.log("five averages", five, "set aside in turn", report(fivePart.map(([g, m]) => g - m)), `within 5: ${Math.round(100 * holding(fivePart, 5))}%`);
 // The range the page shows: whole minutes either side that hold 8 in 10 of them.
-const inside = w => mean(apart.map(([g, m]) => +(Math.abs(g - m) <= w)));
+const inside = w => holding(apart, w);
 let give = 1; while (inside(give) < 0.8) give++;
 console.log(`range: ${give} minutes either side holds ${Math.round(100 * inside(give))}%; by length`, [[0, 35], [35, 55], [55, 200]].map(([lo, hi]) => { const e = apart.filter(([g]) => g >= lo && g < hi); return `${lo}+: ${Math.round(100 * mean(e.map(([g, m]) => +(Math.abs(g - m) <= give))))}%`; }).join(", "));
 { // yardstick on the same journeys: the best straight line
@@ -213,7 +236,8 @@ const along = hops.map(([l, a, b], i) => {
 });
 const data = {
   river: JSON.parse(readFileSync(new URL("../data/river.json", import.meta.url))).ring,
-  about: { period: "a weekday journey arriving at 09:00", order: `TfL route sequences fetched ${ORDER_DATE}, via tfl-ts (MIT)`, learned: journeys.length, apart: { ...report(apart.map(([g, m]) => g - m)), give, inside: Math.round(100 * inside(give)) }, fitted: report(miss(net, journeys)) },
+  about: { period: "a weekday journey arriving at 09:00", order: `TfL route sequences fetched ${ORDER_DATE}, via tfl-ts (MIT)`, learned: journeys.length, apart: { ...report(apart.map(([g, m]) => g - m)), give, inside: Math.round(100 * inside(give)) },
+    five: { ...five, apart: report(fivePart.map(([g, m]) => g - m)).mean }, fitted: report(miss(net, journeys)) },
   cost: Object.fromEntries(Object.entries(net.cost).map(([k, v]) => [k, round(v, 2)])),
   lines: lines.map((l, i) => ({ name: SHORT[l.id] || l.name, mode: l.mode, board: round(net.lines[i].board, 2) })),
   access: net.access.map(x => round(x, 1)),

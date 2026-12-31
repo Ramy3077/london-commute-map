@@ -19,6 +19,7 @@ const URL_ = process.env.URL || "http://localhost:8123/fairground.html";
   const phone = devices["iPhone 13"], desk = { viewport: { width: 1280, height: 800 } };
   const centre = async l => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   const AT = "#at=brixton,walthamstow-central,hampstead,greenwich";
+  const FEW = "#at=tooting,wood-lane,bromley-north,highams-park";
 
   await Promise.all([
     run("phone: eight people by typing, inside the screen, race ends", phone, async p => {
@@ -74,8 +75,13 @@ const URL_ = process.env.URL || "http://localhost:8123/fairground.html";
       const fair = await place(p);
       await p.click("[data-mode=total]"); assert.notEqual(await place(p), fair); assert.match(p.url(), /by=total/);
       await p.reload(); await p.waitForSelector("#answer:not([hidden])"); assert.notEqual(await place(p), fair);
-      await p.click("[data-mode=fair]"); await p.locator(".other").first().click();
-      assert.notEqual(await place(p), fair); await p.click("#back"); assert.equal(await place(p), fair);
+      await p.click("[data-mode=fair]");
+      assert.ok(await p.isHidden("#others"), "no more places when there are already four good ones");
+      const top = await p.textContent("#group [aria-pressed=true] span"), row = await p.textContent(".row.far .min em");
+      assert.equal(row.replace("longest, ", ""), top.replace("longest ", ""), "one range for the longest journey");
+      await p.goto("about:blank"); await p.goto(URL_ + FEW); await p.waitForSelector(".other");
+      const few = await place(p); await p.locator(".other").first().click();
+      assert.notEqual(await place(p), few); await p.click("#back"); assert.equal(await place(p), few);
     }),
     run("good places are offered as equals, by touch and by keyboard", phone, async p => {
       await p.goto(URL_ + AT); await p.waitForFunction(() => !document.body.classList.contains("racing"));

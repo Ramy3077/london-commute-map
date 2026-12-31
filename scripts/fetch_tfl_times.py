@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""Ask TfL's Journey Planner for the journeys listed in tfl_plan.json.
+"""Ask TfL's Journey Planner for the journeys listed in a plan.
 
-    python3 scripts/fetch_tfl_times.py            # about 40 minutes
-    python3 scripts/fetch_tfl_times.py --dry-run  # say what it would do, ask nothing
-    python3 scripts/fetch_tfl_times.py --limit 5  # try five first
+    python3 scripts/fetch_tfl_times.py --out-of-hours            # about 45 minutes
+    python3 scripts/fetch_tfl_times.py --out-of-hours --dry-run  # say what it would do, ask nothing
+    python3 scripts/fetch_tfl_times.py --out-of-hours --limit 20 # try a few first
+
+--out-of-hours asks about arriving at 19:30 on a Friday and 14:00 on a Saturday.
+Without it, the script does the first download: 09:00 on a Monday (already done).
 
 What it does, and all it does:
-  * GETs https://api.tfl.gov.uk/Journey/JourneyResults/... and no other address,
-    without a key, a login or any personal detail. It refuses redirects elsewhere.
+  * GETs https://api.tfl.gov.uk/Journey/JourneyResults/... without a key, a login
+    or any personal detail. It refuses redirects to any other site.
+  * With --out-of-hours, first GETs https://api.tfl.gov.uk/Line/.../Status/... for
+    the next four Fridays and Saturdays, at most 8 times, to pick the two days with
+    the fewest planned closures.
   * Waits at least 1.25 s between requests. (TfL allows 50 a minute without a key.)
-  * Makes at most 1,800 requests in total, retries and earlier runs included.
-  * Writes only two files, in data/raw/: tfl-journeys.jsonl (one line a journey)
-    and tfl-state.json (the date asked about and the number of requests made).
+  * Makes at most 1,800 requests in total for each of the two downloads, with
+    retries, closures and earlier runs included.
+  * Writes only two files, in data/raw/: one line a journey, and a small state file
+    (the dates asked about and the number of requests made). --out-of-hours has two
+    of its own, tfl-out-of-hours.jsonl and tfl-out-of-hours-state.json, and never
+    opens the first download's.
 
 Stop it whenever you like and run it again: it carries on where it left off.
 Needs Python 3.8 or later and nothing else.
@@ -31,9 +40,12 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "data" / "raw"
 HOST = "api.tfl.gov.uk"
 MOST_REQUESTS = 1800
-MIN_GAP = 1.0      # never faster than this, whatever is asked for
+MIN_GAP = 1.25     # never faster than this, whatever is asked for
 TRIES = 3          # for one journey, in one run
 GIVE_UP = 6        # journeys failing in a row
+TIMES = {"monday": "0900", "friday": "1930", "saturday": "1400"}
+LINES = ("bakerloo,central,circle,district,hammersmith-city,jubilee,metropolitan,northern,piccadilly,victoria,waterloo-city,"
+         "dlr,elizabeth,liberty,lioness,mildmay,suffragette,weaver,windrush")
 
 
 def a_monday(today):
@@ -53,8 +65,12 @@ def bank_holiday(monday):
         return True                                   # early May, spring, summer
     if (m == 12 and d >= 25) or (m == 1 and d <= 3):
         return True                                   # Christmas and New Year, with substitutes
-    a = monday.year % 19                              # Easter Monday (anonymous Gregorian method)
-    b, c = divmod(monday.year, 100)
+    return monday == easter(monday.year) + dt.timedelta(days=1)
+
+
+def easter(year):         # anonymous Gregorian method
+    a = year % 19
+    b, c = divmod(year, 100)
     e, f = divmod(b, 4)
     g = (8 * b + 13) // 25
     h = (19 * a + b - e - g + 15) % 30
@@ -62,12 +78,34 @@ def bank_holiday(monday):
     l = (32 + 2 * f + 2 * i - h - k) % 7
     n = (a + 11 * h + 22 * l) // 451
     month, day = divmod(h + l - 7 * n + 114, 31)
-    return monday == dt.date(monday.year, month, day + 1) + dt.timedelta(days=1)
+    return dt.date(year, month, day + 1)
 
 
-def address(a, b, date):
+def next_days(today, weekday, count=4):
+    """The next few of a weekday, at least a week away, skipping Easter and the
+    two weeks round Christmas."""
+    day, out = today + dt.timedelta(days=7), []
+    while len(out) < count:
+        odd = (day.month == 12 and day.day >= 20) or (day.month == 1 and day.day <= 3)
+        if day.weekday() == weekday and not odd and not 1 <= (easter(day.year) - day).days <= 2:
+            out.append(day)
+        day += dt.timedelta(days=1)
+    return out
+
+
+def closures(body):
+    """Names of the lines with something planned, or None if the answer makes no sense."""
+    if not isinstance(body, list) or not body:
+        return None
+    try:            # 10 is a good service and 18 is no issues
+        return sorted(line["id"] for line in body if any(x["statusSeverity"] not in (10, 18) for x in line["lineStatuses"]))
+    except (KeyError, TypeError):
+        return None
+
+
+def address(a, b, date, clock="0900"):
     point = lambda s: f"{s[1]:.5f},{s[2]:.5f}"
-    query = urllib.parse.urlencode({"date": date, "time": "0900", "timeIs": "Arriving", "journeyPreference": "LeastTime"})
+    query = urllib.parse.urlencode({"date": date, "time": clock, "timeIs": "Arriving", "journeyPreference": "LeastTime"})
     return f"https://{HOST}/Journey/JourneyResults/{point(a)}/to/{point(b)}?{query}"
 
 
@@ -132,7 +170,7 @@ def read_done(path):
         for line in path.read_text(encoding="utf-8").splitlines():
             try:
                 row = json.loads(line)
-                done.add((row["from"], row["to"]))
+                done.add((row["from"], row["to"], row.get("when", "monday")))
             except (ValueError, KeyError, TypeError):
                 continue
             known.update(row.get("stops") or {})
@@ -145,43 +183,80 @@ def read_done(path):
 
 def main(argv=None, fetch=get, sleep=time.sleep, out=OUT, today=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--out-of-hours", action="store_true", help="Friday evening and Saturday afternoon, in files of their own")
     ap.add_argument("--dry-run", action="store_true", help="ask TfL nothing")
     ap.add_argument("--limit", type=int, default=MOST_REQUESTS, help="stop after this many requests in this run")
-    ap.add_argument("--gap", type=float, default=1.25, help="seconds between requests (never under 1)")
+    ap.add_argument("--gap", type=float, default=1.25, help="seconds between requests (never under 1.25)")
     args = ap.parse_args(argv)
     gap = max(MIN_GAP, args.gap)
 
-    plan = json.loads((HERE / "tfl_plan.json").read_text(encoding="utf-8"))
+    today = today or dt.date.today()
+    later = args.out_of_hours
+    plan = json.loads((HERE / ("tfl_plan_out_of_hours.json" if later else "tfl_plan.json")).read_text(encoding="utf-8"))
     stations = plan["stations"]
-    rows, state_file = out / "tfl-journeys.jsonl", out / "tfl-state.json"
-    state = json.loads(state_file.read_text()) if state_file.exists() else {"date": a_monday(today or dt.date.today()).strftime("%Y%m%d"), "requests": 0}
+    rows = out / ("tfl-out-of-hours.jsonl" if later else "tfl-journeys.jsonl")
+    state_file = out / ("tfl-out-of-hours-state.json" if later else "tfl-state.json")
+    if state_file.exists():
+        state = json.loads(state_file.read_text())
+    else:
+        state = {"requests": 0} if later else {"date": a_monday(today).strftime("%Y%m%d"), "requests": 0}
+    when = lambda j: j[3] if later else "monday"
     done, known = read_done(rows)
-    todo = [j for j in plan["journeys"] if (stations[j[1]][0], stations[j[2]][0]) not in done]
+    todo = [j for j in plan["journeys"] if (stations[j[1]][0], stations[j[2]][0], when(j)) not in done]
     left = MOST_REQUESTS - state["requests"]
     print(f"{len(plan['journeys'])} journeys planned, {len(done)} already answered, {len(todo)} to go.")
-    print(f"Arriving 09:00 on {state['date']}. {state['requests']} of {MOST_REQUESTS} requests used. About {min(len(todo), left, args.limit) * (gap + 0.3) / 60:.0f} minutes.")
+    print(f"{state['requests']} of {MOST_REQUESTS} requests used. About {min(len(todo), left, args.limit) * (gap + 0.3) / 60:.0f} minutes.")
+    choices = {d: next_days(today, n) for d, n in (("friday", 4), ("saturday", 5))} if later and "dates" not in state else {}
+    dates = state.get("dates") or ({d: c[0].strftime("%Y%m%d") for d, c in choices.items()} if later else {"monday": state["date"]})
+    for d, date in dates.items():
+        print(f"Arriving {TIMES[d][:2]}:{TIMES[d][2:]} on {d.title()} {date}" + (", or a later one with fewer closures." if choices else "."))
     if args.dry_run:
-        if todo:
-            print("First:", address(stations[todo[0][1]], stations[todo[0][2]], state["date"]))
+        for d in dates:
+            j = next((j for j in todo if when(j) == d), None)
+            if j:
+                print("First:", address(stations[j[1]], stations[j[2]], dates[d], TIMES[d]))
         return 0
 
     out.mkdir(parents=True, exist_ok=True)
     asked = failed = answered = 0
     last = None
+
+    def ask(url):                                     # every request goes through here
+        nonlocal last, asked
+        if last is not None:
+            sleep(max(0.0, gap - (time.monotonic() - last)))
+        last = time.monotonic()
+        state["requests"] += 1                        # counted before asking, so a crash can't lose one
+        asked += 1
+        state_file.write_text(json.dumps(state))
+        return fetch(url)
+
+    if choices:
+        found = {}
+        for d, days in choices.items():
+            for day in days:
+                if state["requests"] >= MOST_REQUESTS or asked >= args.limit:
+                    print("Stopping before the days were chosen: request limit reached.")
+                    return 0
+                url = f"https://{HOST}/Line/{LINES}/Status/{day}/to/{day + dt.timedelta(days=1)}"
+                status, body, _ = ask(url)
+                shut = closures(body) if status == 200 else None
+                found.setdefault(d, []).append((99 if shut is None else len(shut), day.strftime("%Y%m%d"), shut))
+        best = {d: min(f, key=lambda x: x[:2]) for d, f in found.items()}
+        dates = state["dates"] = {d: b[1] for d, b in best.items()}
+        state["closures"] = {d: b[2] for d, b in best.items()}      # null: TfL didn't say
+        state_file.write_text(json.dumps(state))
+        for d, b in best.items():
+            print(f"Chose {d.title()} {b[1]}. Lines with something planned: {'not known' if b[2] is None else ', '.join(b[2]) or 'none'}.")
+
     with rows.open("a", encoding="utf-8") as file:
-        for kind, a, b in todo:
-            a, b = stations[a], stations[b]
+        for j in todo:
+            kind, a, b, d = j[0], stations[j[1]], stations[j[2]], when(j)
             for attempt in range(TRIES):
                 if state["requests"] >= MOST_REQUESTS or asked >= args.limit:
                     print(f"Stopping: request limit reached. {answered} answered in this run.")
                     return 0
-                if last is not None:
-                    sleep(max(0.0, gap - (time.monotonic() - last)))
-                last = time.monotonic()
-                state["requests"] += 1                # counted before asking, so a crash can't lose one
-                asked += 1
-                state_file.write_text(json.dumps(state))
-                status, body, wait = fetch(address(a, b, state["date"]))
+                status, body, wait = ask(address(a, b, dates[d], TIMES[d]))
                 if (status == 200 and isinstance(body, dict)) or status == 404:
                     break
                 if attempt + 1 < TRIES:
@@ -196,6 +271,8 @@ def main(argv=None, fetch=get, sleep=time.sleep, out=OUT, today=None):
             failed = 0
             journeys, names = slim(body or {}, known)
             row = {"set": kind, "from": a[0], "to": b[0], "journeys": journeys}   # none: TfL found no way
+            if later:
+                row["when"] = d
             if names:
                 row["stops"] = names
             file.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
