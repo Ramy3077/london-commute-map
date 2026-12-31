@@ -212,3 +212,30 @@ test("only a journey that set out from rest can be run backwards", () => {
   assert.ok(!turnsBack({ ...out, closing: true }, { dest: 0, fold: 1 }));
   assert.ok(!turnsBack(null, { dest: 0, fold: 1 }));
 });
+
+test("a film moves on to the next codec when an encoder reorders its frames", async () => {
+  // Firefox does this for H.264 High and Main, but not for Baseline.
+  const { film } = await import("../unfold/clip.js");
+  const used = [], keep = [globalThis.VideoEncoder, globalThis.VideoFrame];
+  globalThis.VideoFrame = class { constructor(_, o) { Object.assign(this, o); } close() {} };
+  globalThis.VideoEncoder = class {
+    static async isConfigSupported() { return { supported: true }; }
+    constructor(o) { this.o = o; this.held = []; this.state = "unconfigured"; this.encodeQueueSize = 0; }
+    configure(c) { this.codec = c.codec; this.state = "configured"; used.push(c.codec); }
+    encode(f, { keyFrame }) {
+      this.held.push([f.timestamp, keyFrame]);
+      if (this.held.length < 3) return;
+      const [a, b, c] = this.held.splice(0);
+      for (const [timestamp, key] of this.codec.startsWith("avc1.42") ? [a, b, c] : [a, c, b]) {
+        this.o.output({ timestamp, type: key ? "key" : "delta", byteLength: 1, copyTo: (d) => { d[0] = 7; } }, { decoderConfig: { description: new Uint8Array([1]) } });
+      }
+    }
+    async flush() {}
+    close() { this.state = "closed"; }
+  };
+  try {
+    const blob = await film({ canvas: { width: 64, height: 64 }, frames: 9, fps: 30, draw() {}, tell() {} });
+    assert.equal(blob.type, "video/mp4");
+    assert.deepEqual(used, ["avc1.640028", "avc1.4d0028", "avc1.42e028"]);
+  } finally { [globalThis.VideoEncoder, globalThis.VideoFrame] = keep; }
+});

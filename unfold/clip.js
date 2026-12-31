@@ -44,19 +44,27 @@ export function mp4(samples, { width, height, fps, codec }) {
 
 const CODECS = [["avc1.640028", "avc1"], ["avc1.4d0028", "avc1"], ["avc1.42e028", "avc1"], ["vp09.00.40.08", "vp09"]];
 
-async function encoderFor(width, height, fps) {
-  if (!globalThis.VideoEncoder) return null;
+async function* encodersFor(width, height, fps) {
+  if (!globalThis.VideoEncoder) return;
   for (const [codec, type] of CODECS) {
     const config = { codec, width, height, framerate: fps, bitrate: 9e6 };
-    try { if ((await VideoEncoder.isConfigSupported(config)).supported) return { config, type }; } catch { /* try the next */ }
+    try { if ((await VideoEncoder.isConfigSupported(config)).supported) yield { config, type }; } catch { /* try the next */ }
   }
-  return null;
 }
 
 // `draw(i)` paints frame i on `canvas`; `tell(share)` hears how far along it is.
-export async function film({ canvas, frames, fps, draw, tell }) {
-  const { width, height } = canvas, use = await encoderFor(width, height, fps);
-  if (!use) return record({ canvas, frames, fps, draw, tell });
+// Saying yes to a codec is no promise: Firefox takes H.264 High and Main but
+// hands frames back out of order, which these boxes cannot describe. It shows
+// within a few frames, so the next codec is tried, and the recorder last.
+export async function film(job) {
+  for await (const use of encodersFor(job.canvas.width, job.canvas.height, job.fps)) {
+    try { return await encode(use, job); } catch (e) { console.warn(use.config.codec, e); }
+  }
+  return record(job);
+}
+
+async function encode(use, { canvas, frames, fps, draw, tell }) {
+  const { width, height } = canvas;
   const samples = [];
   let failed = null, setup = null, last = -1;
   const enc = new VideoEncoder({
