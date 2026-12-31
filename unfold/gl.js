@@ -120,7 +120,7 @@ void main() {
 const CLOTH_FS = `#version 300 es
 precision highp float;
 in float vT; in vec4 vC; in float vLight; in float vInk;
-uniform vec3 sheet, river, wave, dusk; uniform vec3 press;   // relief, shade, highlight
+uniform vec3 sheet, river, wave, dusk; uniform vec4 press;   // relief, shade, highlight, lit banks
 uniform sampler2D banks;
 out vec4 o;
 ${RAMP}
@@ -146,10 +146,11 @@ void main() {
   if (wet > 0.) {
     float n = sqrt(max(bank, 0.) / .24) * 6.5, nx = max(length(vec2(dFdx(n), dFdy(n))), 1e-5);
     float line = clamp((.13 - abs(fract(n) - .5)) / nx + .5, 0., 1.) * smoothstep(.55, .18, nx) * step(1., n);
-    col = mix(col, mix(river, wave, line * (.75 - .1 * floor(n))), wet);
+    float lit = press.w * (1. - smoothstep(1.1, 2.1, bank / bx));   // the embankment, by lamplight
+    col = mix(col, mix(river, wave, max(line * (.75 - .1 * floor(n)), lit)), wet);
   }
   float l = clamp(vLight, -1., 1.) * press.x;
-  col = l < 0. ? col * mix(vec3(1.), dusk, min(-l * press.y, 1.)) : mix(col, vec3(1.), l * press.z);
+  col = l < 0. ? col * mix(vec3(1.), dusk, min(-l * press.y, 1.)) : mix(col, vec3(1.), l * press.z * (1. - .7 * wet));
   o = vec4(col, 1.);
 }`;
 
@@ -197,8 +198,8 @@ function program(gl, vs, fs) {
   return { p, u };
 }
 
-export function createRenderer(canvas, scene) {
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: "high-performance" });
+export function createRenderer(canvas, scene, antialias = true) {
+  const gl = canvas.getContext("webgl2", { antialias, alpha: true, premultipliedAlpha: true, powerPreference: "high-performance" });
   if (!gl) return null;
   const line = program(gl, LINE_VS, LINE_FS), dot = program(gl, DOT_VS, DOT_FS), cloth = program(gl, CLOTH_VS, CLOTH_FS);
   const shape = program(gl, SHAPE_VS, SHAPE_FS), blur = program(gl, WASH_VS, BLUR_FS), wash = program(gl, WASH_VS, WASH_FS);
@@ -357,7 +358,7 @@ export function createRenderer(canvas, scene) {
     flood(pads[0].b, pads[1].t, [0, reach / height]);
     gl.enable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight); // can be less than asked for
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(wash.p);
     const drop = (scale / 42) * (7 + 12 * lift);
@@ -370,7 +371,7 @@ export function createRenderer(canvas, scene) {
     gl.uniform3f(cloth.u.river, ...rgb(P.river));
     gl.uniform3f(cloth.u.wave, ...rgb(P.wave));
     gl.uniform3f(cloth.u.dusk, ...rgb(P.dusk));
-    gl.uniform3f(cloth.u.press, P.relief, P.shade, P.glow ? 0.22 : 0.6);
+    gl.uniform4f(cloth.u.press, P.relief, P.shade, P.glow ? 0.22 : 0.6, P.glow ? 0.95 : 0);
     gl.bindTexture(gl.TEXTURE_2D, banks);
     ground();
     use(line);

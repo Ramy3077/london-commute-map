@@ -66,7 +66,7 @@ let view = null, queued = false;
 
 const styleFor = (pxPerKm) => {
   const z = Math.min(1, Math.max(0, (pxPerKm - 16) / 24));
-  return { edge: 0.9 + 0.5 * z, borough: 0.6 + 0.3 * z, ring: 1.5 + 1.3 * z, rail: 0.75 + 0.45 * z, station: 1.5 + z };
+  return { edge: 0.9 + 0.5 * z, borough: 0.6 + 0.3 * z, ring: 1.5 + 1.3 * z, rail: 0.68 + 0.52 * z, station: 1.5 + z };
 };
 
 // A window onto the sheet: `area` is where it must fit, in css pixels.
@@ -548,7 +548,7 @@ function print(v, m, more) {
   if (!press) {
     const c = document.createElement("canvas");
     let d = null;
-    try { d = draw && createRenderer(c, scene); } catch { /* fall through to canvas */ }
+    try { d = draw && createRenderer(c, scene, false); } catch { /* fall through to canvas */ }
     press = { c, d, x: d ? null : c.getContext("2d") };
   }
   const w = Math.round(v.width * v.dpr), h = Math.round(v.height * v.dpr), f = shot(m, v, more);
@@ -562,6 +562,9 @@ function print(v, m, more) {
   return { picture: press.c, f };
 }
 const { poster, clip } = sharing({ data, S, print, windowOn, rest, short, minuteish, labels, plan: (m, v) => rehearse(octx, (j) => shot({ ...m, clock: j / (STEPS - 1) }, v), STEPS), goalAt });
+
+// A poster-sized picture is a lot for a phone to hold on to.
+const release = () => { if (press) press.c.width = press.c.height = 1; };
 
 // The poster hangs on the page as it would print, and follows the map above.
 const proof = $("proof");
@@ -596,6 +599,7 @@ $("poster").onclick = async () => {
   note.textContent = "Printing…";
   await wait(30);
   const blob = await new Promise((r) => poster().toBlob(r, "image/png")).catch(() => null);
+  release();
   b.disabled = false;
   if (!blob) {
     note.textContent = "This browser could not make an image that large.";
@@ -631,6 +635,7 @@ $("clip").onclick = async () => {
     console.warn(e);
     note.textContent = "This browser cannot make a film. The poster still works.";
   }
+  release();
   b.disabled = false;
 };
 
