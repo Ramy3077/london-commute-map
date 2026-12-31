@@ -56,26 +56,33 @@ function paint() {
   const avoid = S.people.map(p => { const [x, y] = map.at(p.station); return [x - 19, y - 19, x + 19, y + 19]; });
   avoid.push([0, 0, 190, 46], [map.w - (narrow.matches ? 160 : 250), map.h - 76, map.w, map.h]);
   const place = result ? result.place : null;
-  let under = false;
   if (place !== null && S.settle > 0.02) {
-    // The sign hangs below the place if above would cover somebody.
+    // The sign hangs above, below or to one side, wherever it covers least of anybody.
     $("sign").hidden = false;
-    const [px, y] = map.at(place), half = $("signName").offsetWidth / 2;
-    const x = Math.max(half + 6, Math.min(map.w - half - 6, px));
-    const covers = (y0, y1) => S.people.filter(p => { const [a, b] = map.at(p.station); return p.station !== place && Math.abs(a - x) < half + 16 && b > y0 - 16 && b < y1 + 16; }).length;
-    under = covers(y + 16, y + 54) < covers(y - 54, y - 16);
+    const [px, y] = map.at(place), half = $("signName").offsetWidth / 2, tall = $("signName").offsetHeight;
+    const others = S.people.filter(p => p.station !== place).map(p => map.at(p.station));
+    let best = null;
+    for (const lean of [0, 0.5, -0.5, 1, -1]) for (const under of [false, true]) {
+      // Keep it on the map, with its point still on the place.
+      const most = half - 18, inside = Math.max(half + 6 - px, Math.min(map.w - half - 6 - px, lean * most));
+      const shift = Math.max(-most, Math.min(most, inside)), x = px + shift, top = under ? y + 16 : y - 16 - tall;
+      const hidden = others.reduce((n, [a, b]) => n + Math.max(0, Math.min(x + half, a + 16) - Math.max(x - half, a - 16))
+        * Math.max(0, Math.min(top + tall, b + 16) - Math.max(top, b - 16)), 0);
+      if (!best || hidden < best.hidden - 1) best = { hidden, shift, under, x };
+    }
+    const { x, shift, under } = best;
     avoid.push(under ? [x - half, y - 10, x + half, y + 58] : [x - half, y - 58, x + half, y + 10]);
+    $("sign").classList.toggle("under", under);
+    $("sign").style.setProperty("--shift", `${shift}px`);
   }
-  $("sign").classList.toggle("under", under);
   map.draw({ people, t: S.t, settle: result ? S.settle : 0.35, lamps, place, avoid,
     first: [...new Set([...S.people.map(p => p.station), ...(result ? result.list.map(r => r.station) : [])])].filter(s => s !== place) });
   placeTokens();
   const sign = $("sign");
   sign.hidden = !(result && S.settle > 0.02);
   if (!sign.hidden) {
-    const [x, y] = map.at(place), half = $("signName").offsetWidth / 2;
-    const cx = Math.max(half + 6, Math.min(map.w - half - 6, x));
-    sign.style.transform = `translate(${Math.abs(cx - x) < half ? cx : x}px, ${y}px)`;
+    const [x, y] = map.at(place);
+    sign.style.transform = `translate(${x}px, ${y}px)`;
   }
 }
 
