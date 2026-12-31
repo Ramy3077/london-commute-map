@@ -33,6 +33,7 @@ Pick **Living together** and choose a destination for each of two or three peopl
 
 You can weigh short trips, an even split, trips with no change, a station within a walk, lines to fall back on, and a lower fare zone.
 
+- **City and West End:** these postcodes start left out of every ranking, because few people look for a home there. One tick box brings them back.
 - **Why it ranks here:** every card says what helps and what holds it back, in points against a typical district. The points add up to how far its score is from a typical district's.
 - **How steady the rank is:** each card gives the best and worst rank it would get if any one thing you already weigh moved a step. Turning on something new can move it further.
 - **Scoring:** for each measure, 100 is the best district on the map and 0 is the worst tenth. The match is the weighted mean.
@@ -84,6 +85,8 @@ There is no server. The page is `index.html` plus pre-built JSON in `data/`: `ba
 4. Run `uv run build.py --dest your-id`. A cold build makes two TfL requests per hex, so it takes a while and is paced to stay inside TfL's rate limit; a re-run resumes from the cache.
 5. Serve the folder with any static host (`python3 -m http.server`). `index.html` loads `data/` with `fetch`, so opening it as a file will not work.
 
+`python3 scripts/fetch_open_data.py` fetches official rents, sale prices and parks into `data/raw/` (standard library only; `--list` shows the addresses and licences). The page does not use them yet.
+
 After a rebuild, run `python3 places.py` to refresh `data/places.json`. It needs `h3` and `shapely` but no network.
 
 If you have a `cache/geocode/` folder from before the postcode fix above, delete it before rebuilding, because it stores the wrong codes. Geocoding again takes about 12 minutes.
@@ -92,7 +95,7 @@ If you have a `cache/geocode/` folder from before the postcode fix above, delete
 
 `npm test` (Node 22, nothing to install) covers `shared.js` and `mix.js`: scoring, weighing, reasons, ties, missing times, unreachable areas, damaged links, and every pair of shipped destinations.
 
-`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, postcode districts, cache-key invalidation) and `places.py`. CI runs both on pull requests and on pushes to `main`.
+`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, postcode districts, cache-key invalidation), `places.py` and `scripts/fetch_open_data.py`. CI runs both on pull requests and on pushes to `main`.
 
 ## Notes and limits
 

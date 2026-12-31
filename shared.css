@@ -58,7 +58,7 @@
 .weight output { text-align: right; font-weight: 600; }
 .weight.off label, .weight.off output { color: var(--dim); font-weight: 400; }
 .weight input { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.dock .check { margin-top: 8px; color: var(--text); }
+.together .check { color: var(--text); }
 .together .key { padding-top: 6px; width: 334px; }
 .together .key > b { display: none; }
 .by { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); }
@@ -127,6 +127,7 @@
   .weight input { height: 44px; }
   .weight small { font-size: 12px; }
   .together .key { width: auto; padding: 2px 10px 6px; }
+  .together .key small { display: block; font-size: 12px; }
   .by select { height: 40px; font-size: 16px; }
   .who select, .mini { height: 44px; font-size: 16px; }
   .who .also { gap: 0 16px; } .who .also select { height: 44px; font-size: 16px; }

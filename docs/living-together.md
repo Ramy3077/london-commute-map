@@ -33,15 +33,15 @@ Every figure is for a postcode district, or a postcode sector for the 28 sector 
 
 These were wanted and are not in the map. Their publishers could not be reached from the environment this was built in, and no copy from another source was used instead.
 
-| Wanted | Publisher | Area it would describe |
+| Wanted | Publisher | Area the figure would describe |
 |---|---|---|
-| Typical rents | ONS | Borough, not neighbourhood |
-| Sale prices | HM Land Registry Price Paid Data | Postcode district |
-| Green space | ONS | Not checked |
-| Night Tube and step-free access | TfL API | Station |
-| More workplaces | TfL Journey Planner | Same as the trip times |
+| Typical rents | ONS Price Index of Private Rents | Borough. Every district in a borough would show the same figure, so it is not a neighbourhood rent |
+| Sale prices | HM Land Registry Price Paid Data, 2025 | Postcode district, or sector for the 28 sector codes. A district with few sales should show no figure |
+| Parks | OS Open Greenspace | Outline of each public park or garden, so distance can be worked out per sample point and summed up per postcode district |
+| Night Tube and step-free access | TfL API | Station. Not in the script |
+| More workplaces | TfL Journey Planner | Same as the trip times. Not in the script |
 
-The licences for these were not checked, because the pages could not be opened. Check them before adding any.
+`python3 scripts/fetch_open_data.py` fetches the first three into `data/raw/`. It drops the addresses and full postcodes of sales, because the licence limits how addresses can be reused. It has been tested on small made-up files in each format, not on the live ones. The addresses and licences in it were written from knowledge, so check the licence pages it lists before publishing the data.
 
 ## Adding a measure
 

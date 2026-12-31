@@ -105,3 +105,10 @@ test("the list says cost is missing, and a biased measure says so wherever it is
   assert.match(els.compare.innerHTML, /Rail-only/);
   assert.match(els.by.innerHTML, />TfL station within a walk</);   // not "tfl"
 });
+
+test("the City and West End start left out, until someone asks for them", async () => {
+  const { ui, els } = await open(times);
+  assert.equal(ui.state.central, false);
+  els.central.onchange({ target: { checked: true } });
+  assert.equal(ui.state.central, true);
+});

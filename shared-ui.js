@@ -66,7 +66,7 @@ export function createShared(ctx) {
   const self = {
     state: {
       people: [first, MANIFEST.find(m => m.id !== first).id].map(id => ({ id, days: MAX_DAYS, extra: 0, limit: 0 })),
-      rank: "mix", weights: { ...DEFAULT_WEIGHTS }, lost: [], central: true, by: "", pins: [],
+      rank: "mix", weights: { ...DEFAULT_WEIGHTS }, lost: [], central: false, by: "", pins: [],
     },
   };
   // The people behind the result on screen. While a new destination loads, or if
@@ -93,10 +93,10 @@ export function createShared(ctx) {
     <div class="seg" role="group" aria-label="Rank districts by">
       <button data-rank="mix">Weigh it up</button><button data-rank="total">Shortest total</button><button data-rank="fair">Fairest split</button>
     </div>
-    <p class="why" id="why"></p><div id="dockSlot"></div>`;
+    <p class="why" id="why"></p><div id="dockSlot"></div>
+    <label class="check"><input type="checkbox" id="central"> Include the City and West End</label>`;
   $("map").insertAdjacentHTML("afterend", `<section class="dock" id="dock" aria-label="What matters to you"><details open><summary>What matters to you</summary>
-    <div id="weights"></div><p class="heed" id="weighNote"></p>
-    <label class="check"><input type="checkbox" id="central"> Include the City and West End</label></details></section>`);
+    <div id="weights"></div><p class="heed" id="weighNote"></p></details></section>`);
   $("legendTitle").insertAdjacentHTML("beforebegin", '<label class="by">Colour by <select id="by"></select></label>');
   $("cards").insertAdjacentHTML("beforebegin", '<p class="heed" id="heed"></p>');
   $("cards").insertAdjacentHTML("afterend", '<div id="after"></div>');
@@ -104,7 +104,7 @@ export function createShared(ctx) {
   // The priorities sit on the map where there is room, and right under it on a phone.
   const narrow = globalThis.matchMedia?.("(max-width: 760px)");
   const placeDock = () => (narrow.matches ? $("dockSlot").append($("dock")) : $("map").after($("dock")));
-  if (narrow) { placeDock(); narrow.addEventListener("change", placeDock); }
+  if (narrow) { placeDock(); narrow.addEventListener("change", () => { placeDock(); if (result && ctx.state.mode === "shared") paint(); }); }
 
   $("weights").innerHTML = CRITERIA.map(c => `<div class="weight" data-w="${c.id}">
     <label for="w-${c.id}">${esc(c.ask)}${c.layer && areaTag(c) ? `<small>${esc(areaTag(c))} figure</small>` : ""}</label>
@@ -280,7 +280,7 @@ export function createShared(ctx) {
   function drawHeed() {
     const { rank, weights, by } = self.state, weighed = LAYERS.filter(l => rank === "mix" && weights[l.id] > 0);
     $("weighNote").textContent = shorts(weighed);
-    $("heed").textContent = `Rent and sale prices are not part of this order. ${shorts([...weighed, ...LAYERS.filter(l => l.id === by)])}`.trim();
+    $("heed").textContent = `Rent and sale prices are not part of this order. Each figure covers a whole postcode district, or a sector where the code has two parts (E4 9), not a street. ${shorts([...weighed, ...LAYERS.filter(l => l.id === by)])}`.trim();
   }
   const lowerFirst = t => t.replace(/^[A-Z](?=[a-z]+\b)/, c => c.toLowerCase());   // but not "TfL"
   function drawBy() {
@@ -302,10 +302,11 @@ export function createShared(ctx) {
     const why = new Set(result.excluded.map(a => a.out)), grey = [];
     if (why.has("limit")) grey.push("over someone's limit");
     if (why.has("far")) grey.push("adds too much to your average trip");
-    if (why.has("central")) grey.push("City and West End, left out");
+    if (why.has("central")) grey.push("City and West End left out");
     ctx.setLegend({
       title: s.title, colors: s.colors, labels: s.labels, opacity: SHADE,
-      note: `${grey.length ? `Grey: ${grey.join("; ")}. ` : ""}Clear: not sampled, or no figure${ctx.state.route === "direct" ? " or direct ride" : ""}. One colour per district. ${shorts(LAYERS.filter(l => l.id === self.state.by))}`.trim(),
+      // A phone has room for what the plain areas mean, and no more.
+      note: narrow?.matches ? `${grey.length ? `Grey: ${grey.join("; ")}. ` : ""}Clear: no figure.` : `${grey.length ? `Grey: ${grey.join("; ")}. ` : ""}Clear: not sampled, or no figure${ctx.state.route === "direct" ? " or direct ride" : ""}. One colour per district. ${shorts(LAYERS.filter(l => l.id === self.state.by))}`.trim(),
     });
   }
 
@@ -498,7 +499,7 @@ export function createShared(ctx) {
       return { code: d.code, name: d.name, times: rows.map((r, i) => tripTime(r[col], people[i].extra)), place: Object.fromEntries(LAYERS.flatMap(l => (d.code in l.values ? [[l.id, l.values[d.code]]] : []))), shares: rows.map(r => r[2]), seat: seatShare(rows, people.map(p => p.days)) };
     });
     result = rankAreas(areas, people.map(p => p.days), {
-      rank, limits: people.map(p => p.limit), central: rank !== "mix" || self.state.central, criteria: CRITERIA, weights: self.state.weights,
+      rank, limits: people.map(p => p.limit), central: self.state.central, criteria: CRITERIA, weights: self.state.weights,
     });
     byCode = Object.fromEntries([...result.ranked, ...result.excluded, ...result.unplaced, ...result.unreachable].map(a => [a.code, a]));
     shown = PAGE;

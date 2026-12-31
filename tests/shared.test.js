@@ -75,6 +75,13 @@ test("central postcodes can be left out, and Southwark or Paddington are not cen
   assert.deepEqual([codes(r.ranked), r.excluded[0].out], [["E2"], "central"]);
 });
 
+test("leaving out the centre applies to every ranking, and fairness is judged without it", () => {
+  const areas = [area("EC2A", 5, 5), area("E2", 27, 30), area("E8", 25, 35)];
+  for (const rank of ["total", "fair"]) {   // against EC2A, both would be too far to count as fair
+    assert.deepEqual(codes(rankAreas(areas, [5, 5], { rank, central: false }).ranked), ["E2", "E8"]);
+  }
+});
+
 test("minutes on to the desk are added to real times only", () => {
   assert.equal(tripTime(20, 10), 30);
   assert.equal(tripTime(null, 10), null);

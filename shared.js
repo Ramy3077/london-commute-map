@@ -84,7 +84,8 @@ export function rankAreas(areas, days, { rank = "total", limits = [], central = 
     if (s) scored.push({ ...a, ...s });
     else unreachable.push({ ...a, missing: a.times.flatMap((t, i) => (isTime(t) ? [] : [i])) });
   }
-  const best = Math.min(...scored.map(a => a.average));
+  const allowed = scored.filter(a => central || !isCentral(a.code));
+  const best = Math.min(...allowed.map(a => a.average));   // among places they would live
   const over = a => Math.max(0, ...a.times.map((t, i) => (limits[i] ? t - limits[i] : 0)));
   const rule = a => (over(a) > 0 ? "limit"
     : !central && isCentral(a.code) ? "central"
@@ -106,7 +107,6 @@ export function rankAreas(areas, days, { rank = "total", limits = [], central = 
     });
   }
   for (const a of ranked) a.unbeaten = !scored.some(b => beats(b.times, a.times));
-  const allowed = scored.filter(a => central || !isCentral(a.code));
   return {
     ranked, unplaced, unreachable,
     excluded: scored.filter(rule).sort(order).map(a => ({ ...a, out: rule(a) })),
