@@ -40,8 +40,8 @@ a { color: inherit; text-underline-offset: 3px; }
 .token.drag .tip, .token:focus-visible .tip { display: block; }
 
 .sign { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
-.sign span { position: absolute; left: 0; bottom: 16px; transform: translateX(-50%); white-space: nowrap; background: var(--red); color: var(--cream); font: 19px/1.2 Shrikhand, serif; padding: 7px 14px 6px; border-radius: 8px; }
-.sign span::before { content: ""; position: absolute; left: 50%; bottom: -7px; width: 14px; height: 14px; margin-left: -7px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
+.sign span { position: absolute; left: var(--shift, 0px); bottom: 16px; transform: translateX(-50%); white-space: nowrap; background: var(--red); color: var(--cream); font: 19px/1.2 Shrikhand, serif; padding: 7px 14px 6px; border-radius: 8px; }
+.sign span::before { content: ""; position: absolute; left: calc(50% - var(--shift, 0px)); bottom: -7px; width: 14px; height: 14px; margin-left: -7px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
 .sign.under span { bottom: auto; top: 16px; }
 .sign.under span::before { bottom: auto; top: -7px; }
 .sign.pop span { animation: pop .5s cubic-bezier(.2, 1.5, .4, 1); }
