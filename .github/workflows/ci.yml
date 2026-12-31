@@ -17,4 +17,7 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: pytest -q
-      - run: node --test tests/*.test.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm test
