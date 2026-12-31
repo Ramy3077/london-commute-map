@@ -95,9 +95,10 @@ export function createShared(ctx) {
     </div>
     <p class="why" id="why"></p><div id="dockSlot"></div>`;
   $("map").insertAdjacentHTML("afterend", `<section class="dock" id="dock" aria-label="What matters to you"><details open><summary>What matters to you</summary>
-    <div id="weights"></div>
+    <div id="weights"></div><p class="heed" id="weighNote"></p>
     <label class="check"><input type="checkbox" id="central"> Include the City and West End</label></details></section>`);
   $("legendTitle").insertAdjacentHTML("beforebegin", '<label class="by">Colour by <select id="by"></select></label>');
+  $("cards").insertAdjacentHTML("beforebegin", '<p class="heed" id="heed"></p>');
   $("cards").insertAdjacentHTML("afterend", '<div id="after"></div>');
 
   // The priorities sit on the map where there is room, and right under it on a phone.
@@ -273,15 +274,24 @@ export function createShared(ctx) {
       of: a => { const v = c.of(a); return Number.isFinite(v) ? order.indexOf(groupOf(v)) : -1; },
     };
   }
+  // A measure that is known to lean says so wherever it is being used, not only
+  // in the source notes.
+  const shorts = layers => [...new Set(layers.map(l => l.short).filter(Boolean))].join(" ");
+  function drawHeed() {
+    const { rank, weights, by } = self.state, weighed = LAYERS.filter(l => rank === "mix" && weights[l.id] > 0);
+    $("weighNote").textContent = shorts(weighed);
+    $("heed").textContent = `Rent and sale prices are not part of this order. ${shorts([...weighed, ...LAYERS.filter(l => l.id === by)])}`.trim();
+  }
+  const lowerFirst = t => t.replace(/^[A-Z](?=[a-z]+\b)/, c => c.toLowerCase());   // but not "TfL"
   function drawBy() {
     const main = { mix: "your best match", total: "average trip", fair: "weekly gap" }[self.state.rank];
     const options = [["", main], ...(self.state.rank === "mix" ? [["total", "average trip"], ["gap", "weekly gap"]] : []),
-      ...drawn.map((p, i) => ["abc"[i], `${NAMES[i]}'s trip to ${shortName(p.id)}`]), ...FACTS.map(l => [l.id, l.label.toLowerCase()])];
+      ...drawn.map((p, i) => ["abc"[i], `${NAMES[i]}'s trip to ${shortName(p.id)}`]), ...FACTS.map(l => [l.id, lowerFirst(l.label)])];
     if (!options.some(([id]) => id === self.state.by)) self.state.by = "";
     $("by").innerHTML = options.map(([id, text]) => `<option value="${id}"${id === self.state.by ? " selected" : ""}>${esc(text)}</option>`).join("");
   }
   function paint() {
-    drawBy();
+    drawBy(); drawHeed();
     const s = scale(), out = new Set(result.excluded.map(a => a.code));
     for (const code in shade) {
       const i = s.of(byCode[code]), grey = out.has(code);
@@ -295,7 +305,7 @@ export function createShared(ctx) {
     if (why.has("central")) grey.push("City and West End, left out");
     ctx.setLegend({
       title: s.title, colors: s.colors, labels: s.labels, opacity: SHADE,
-      note: `${grey.length ? `Grey: ${grey.join("; ")}. ` : ""}Clear: not sampled, or no figure${ctx.state.route === "direct" ? " or direct ride" : ""}. One colour per district.`,
+      note: `${grey.length ? `Grey: ${grey.join("; ")}. ` : ""}Clear: not sampled, or no figure${ctx.state.route === "direct" ? " or direct ride" : ""}. One colour per district. ${shorts(LAYERS.filter(l => l.id === self.state.by))}`.trim(),
     });
   }
 
@@ -414,6 +424,7 @@ export function createShared(ctx) {
       ${FACTS.map(l => row(`${esc(l.label)}${l.layer && areaTag(l) ? `<small>${esc(areaTag(l))} figure</small>` : ""}`, a => num(l.of(a)), l.show, l.better)).join("")}</tbody></table>
       ${pins.length < 2 ? "<p>Pin another area to compare it with this one.</p>"
         : pins.slice(1).map(a => `<p>${esc(tradeText({ ...pins[0], name: pinName(pins[0], pins) }, { ...a, name: pinName(a, pins) }, names()))}</p>`).join("")}
+      ${shorts(LAYERS) ? `<p class="heed">${esc(shorts(LAYERS))}</p>` : ""}
     </section>`;
   }
   const pinName = (a, pins) => (pins.filter(p => p.name === a.name).length > 1 ? `${a.name} ${areaOf(a.code).label}` : a.name);

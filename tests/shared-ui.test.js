@@ -21,7 +21,7 @@ function element() {
 
 // One district, whose time to each destination is unmistakable.
 const MINUTES = { alpha: 10, beta: 20, gamma: 30 };
-async function open(loadDest) {
+async function open(loadDest, places) {
   const els = {};
   globalThis.document = {
     getElementById: id => (els[id] ??= element()), head: element(), addEventListener() {}, querySelectorAll: () => [],
@@ -31,10 +31,10 @@ async function open(loadDest) {
   const { createShared } = await import("../shared-ui.js");
   const state = { mode: "shared", route: "any", dest: null };
   const ui = createShared({
-    L: anything(), map: anything(), state, loadDest, esc: String, geometry: () => [], areaOf: c => ({ label: c }),
+    L: anything(), map: anything(), state, places, loadDest, esc: String, geometry: () => [], areaOf: c => ({ label: c }),
     BASE: { boundaries: {}, districts: { X1: { code: "X1", name: "Place", rings: [] } } },
     MANIFEST: Object.keys(MINUTES).map(id => ({ id, name: id, lat: 0, lng: 0 })),
-    highlight() {}, setLegend() {}, searchLinks: () => "", zoomTo() {}, ready() {},
+    highlight() {}, setLegend(l) { els.legend = l; }, searchLinks: () => "", zoomTo() {}, ready() {},
   });
   await ui.load();
   ui.enter();
@@ -78,4 +78,30 @@ test("controls work while a destination loads, and names never sit beside anothe
   shows(ui, "gamma", "beta");
   assert.equal(ui.state.rank, "fair");
   assert.match(els.listTitle.textContent, /fairest first/);
+});
+
+test("the list says cost is missing, and a biased measure says so wherever it is used", async () => {
+  const layer = { id: "walk", label: "TfL station within a walk", ask: "A TfL station within a walk", unit: "%", better: "high",
+    area: "postcode district", short: "Rail-only stations are not counted.", method: "", url: "", publisher: "", licence: "", period: "", values: { X1: 0 } };
+  const { ui, els } = await open(times, { layers: [layer] });
+  for (const rank of ["mix", "total", "fair"]) {
+    els.shared.fire("click", { rank });
+    assert.match(els.heed.textContent, /Rent and sale prices are not/);
+    assert.doesNotMatch(els.heed.textContent, /Rail-only/);
+  }
+  els.shared.fire("click", { rank: "mix" });
+  els.weights.fire("input", { weight: "walk" }, "2");
+  assert.match(els.heed.textContent, /Rail-only/);
+  assert.match(els.weighNote.textContent, /Rail-only/);
+  els.weights.fire("input", { weight: "walk" }, "0");
+  assert.equal(els.weighNote.textContent, "");
+  assert.doesNotMatch(els.legend.note, /Rail-only/);
+  ui.state.by = "walk";   // colouring by it, without weighing it
+  ui.update();
+  assert.match(els.legend.note, /Rail-only/);
+  assert.match(els.heed.textContent, /Rail-only/);
+  ui.state.pins = ["X1"];
+  ui.update();
+  assert.match(els.compare.innerHTML, /Rail-only/);
+  assert.match(els.by.innerHTML, />TfL station within a walk</);   // not "tfl"
 });
