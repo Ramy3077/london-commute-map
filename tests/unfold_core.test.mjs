@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PAPERS, REACH, Sheet, blend, cover, describe, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, turnsBack, verdict, waveFor, weightsAt } from "../unfold/core.js";
+import { OPENING, PAPERS, REACH, Sheet, blend, boast, cover, describe, duel, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } from "../unfold/core.js";
 
 const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
 const sheet = new Sheet(data);
@@ -98,12 +98,13 @@ test("the reading panel never contradicts the published worst case", () => {
     for (const p of data.places) {
       const { pos } = sheet.locate(p.x, p.y);
       const text = verdict(p.t[k], p.drawn[k], Math.hypot(pos[2 + 2 * k], pos[3 + 2 * k]) / sheet.K);
-      const out = Number(/Drawn (\d+) minutes? too/.exec(text)?.[1] ?? 0);
+      const out = Number(/draws it (\d+) minutes? too/.exec(text)?.[1] ?? 0);
       assert.ok(out <= Math.round(d.error.max), `${p.id} from ${d.id}: ${text}`);
+      if (Math.abs(p.drawn[k] - p.t[k]) >= 1.5) assert.ok(out > 0, text);
     }
   });
-  assert.equal(verdict(13, 13.4, 3.2), "Drawn within about a minute of that. Its middle, marked here, sits at 3 minutes.");
-  assert.equal(verdict(20, 26, 26), "Drawn 6 minutes too far out.");
+  assert.equal(verdict(13, 13.4, 3.2), "The map draws it true to about a minute. The dot is the district’s centre, at 3 minutes.");
+  assert.equal(verdict(20, 26, 26), "The map draws it 6 minutes too far out.");
 });
 
 test("a find claims no more than its rule allows", () => {
@@ -256,4 +257,62 @@ test("a film far over its bitrate is refused, not offered", async () => {
   try {
     await assert.rejects(film({ canvas: { width: 64, height: 64 }, frames: 30, fps: 30, draw() {}, tell() {} }), /no recorder/);
   } finally { [globalThis.VideoEncoder, globalThis.VideoFrame] = keep; }
+});
+
+test("a full postcode finds its district, or its sector where that is listed", () => {
+  const code = (q) => search(data.places, q).map((p) => p.code);
+  assert.deepEqual(code("SE15 4AB"), ["SE15"]);
+  assert.deepEqual(code("se154ab"), ["SE15"]);
+  assert.deepEqual(code("SW9 8"), ["SW9"]);
+  assert.ok(data.places.some((p) => p.code === "N8 7"));
+  assert.deepEqual(code("N8 7QT"), ["N8 7"]);
+  assert.deepEqual(code("CR0 1AA"), []);
+});
+
+test("everything said about a looked-up place is true in the original data", () => {
+  let told = 0;
+  data.dests.forEach((home, k) => {
+    const source = JSON.parse(readFileSync(new URL(`../data/${home.id}.json`, import.meta.url))).districts;
+    const km = (p) => Math.hypot(p.cx - home.x, p.cy - home.y), t = (p) => source[p.id][0];
+    for (const p of data.places) {
+      const d = duel(p, data.places, { km, t: (q) => q.t[k], drawn: (q) => q.drawn[k] });
+      const others = data.places.filter((q) => q !== p && q.n >= 2);
+      assert.equal(d.mine, t(p));
+      assert.equal(d.quicker, others.filter((q) => km(q) > km(p) && t(p) - t(q) >= 3).length);
+      assert.equal(d.slower, others.filter((q) => km(q) < km(p) && t(q) - t(p) >= 3).length);
+      if (!d.other) { assert.match(boast(p, d, "X"), /the journey takes \d+ minutes/); continue; }
+      told++;
+      const [far, near] = d.beaten ? [d.other, p] : [p, d.other];
+      assert.ok(km(far) > km(near) * 1.1 && t(near) - t(far) === d.gap && d.gap >= 3);
+      assert.notEqual(far.name, near.name);
+      assert.ok(far.drawn[k] < near.drawn[k]);
+      assert.ok(boast(p, d, "X").startsWith(`${far.name} is `) && boast(p, d, "X").endsWith(`gets to X ${d.gap} minutes sooner.`));
+      assert.match(tally(p, d), /\d+ (closer )?district/);
+    }
+  });
+  assert.ok(told > 400, `only ${told} of ${data.places.length * 4} have a rival`);
+});
+
+test("a postcode never answers for a different district", () => {
+  const code = (q) => search(data.places, q).map((p) => p.code);
+  assert.deepEqual(code("SE2 9AB"), []); // Abbey Wood is off the sheet; SE21 is Dulwich
+  assert.deepEqual(code("SE1 9"), ["SE1"]);
+  assert.deepEqual(code("E1 7"), ["E1"]);
+  assert.deepEqual(code("EC2M 7PY"), []);
+  assert.deepEqual(code("E4 1AB"), ["E4 9"]);
+});
+
+test("the opening's pair is nearly twice as far and sooner, from more than a couple of samples", () => {
+  const k = OPENING.dest, home = data.dests[k], [far, near] = OPENING.places.map((id) => data.places.find((p) => p.id === id));
+  const source = JSON.parse(readFileSync(new URL(`../data/${home.id}.json`, import.meta.url))).districts;
+  const km = (p) => Math.hypot(p.cx - home.x, p.cy - home.y), ratio = km(far) / km(near);
+  assert.ok(ratio > 1.8 && ratio < 1.95, `${ratio}`);
+  assert.equal(source[near.id][0] - source[far.id][0], 7);
+  assert.ok(far.n >= 5 && near.n >= 5 && far.drawn[k] < near.drawn[k] - 5);
+});
+
+test("the page owns up to the night buses in the data", () => {
+  let n = 0;
+  for (const d of data.dests) for (const r of Object.values(JSON.parse(readFileSync(new URL(`../data/${d.id}.json`, import.meta.url))).districts)) n += r[3].some((v) => /^Bus N\d/.test(v));
+  assert.match(readFileSync(new URL("../unfold.html", import.meta.url), "utf8"), new RegExp(`in ${n} of the ${data.places.length * 4} district times`));
 });

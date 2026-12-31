@@ -248,8 +248,43 @@ export const mins = (v) => {
 // marker lands, which for a district round the station can be much closer in.
 export function verdict(t, drawn, spot) {
   const off = drawn - t;
-  const say = Math.abs(off) < 1.5 ? "Drawn within about a minute of that." : `Drawn ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
-  return Math.abs(spot - drawn) < 1.5 ? say : `${say} Its middle, marked here, sits at ${mins(spot)}.`;
+  const say = Math.abs(off) < 1.5 ? "The map draws it true to about a minute." : `The map draws it ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
+  return Math.abs(spot - drawn) < 1.5 ? say : `${say} The dot is the district’s centre, at ${mins(spot)}.`;
+}
+
+// The comparison that says most about one place: a district farther out that
+// gets in sooner, or a nearer one that it beats itself. `km` and `t` read a
+// place's distance and time. Three minutes is the least that counts, because
+// that is roughly how well the surface knows a time; one-sample districts are
+// left out; and the sheet must draw the pair the way the words tell it.
+// The opening's own pair. The find with the largest ratio rests on two samples
+// near Pimlico; these districts have five and eleven.
+export const OPENING = { dest: 0, places: ["E12", "SE15"] };
+export const MARGIN = 3;
+export function duel(p, all, { km, t, drawn }) {
+  const d = km(p), mine = Math.round(t(p));
+  const rest = all.filter((q) => q.id !== p.id && q.n >= 2);
+  const quicker = rest.filter((q) => km(q) > d && t(q) <= mine - MARGIN);
+  const slower = rest.filter((q) => km(q) < d && t(q) >= mine + MARGIN);
+  const best = (list, ratio, seen) => list.filter((q) => q.name !== p.name && seen(q)).map((q) => ({ other: q, ratio: ratio(q) })).filter((c) => c.ratio >= 1.1).sort((a, b) => b.ratio - a.ratio)[0];
+  // Next to the station every ratio is huge and means nothing.
+  const lost = d > 0.8 && best(quicker, (q) => km(q) / d, (q) => drawn(q) < drawn(p) - 1.5);
+  const won = best(slower.filter((q) => km(q) > 0.8), (q) => d / km(q), (q) => drawn(q) > drawn(p) + 1.5);
+  const beaten = !!lost && (!won || lost.ratio >= won.ratio), pick = beaten ? lost : won;
+  return { mine, km: d, quicker: quicker.length, slower: slower.length, beaten, gap: pick ? Math.abs(t(pick.other) - mine) : 0, ...pick };
+}
+const times = (r) => (r < 1.3 ? "farther out than" : r >= 1.95 && r < 2.05 ? "twice as far as" : `${r.toFixed(1)} times as far as`);
+// One sentence that can be sent to somebody who has not seen the map.
+export function boast(p, d, name) {
+  if (!d.other) return `${p.name} is ${miles(d.km)} from ${name}, and the journey takes ${mins(d.mine)}.`;
+  const [far, near] = d.beaten ? [d.other, p] : [p, d.other];
+  return `${far.name} is ${times(d.ratio)} ${near.name}, and gets to ${name} ${mins(d.gap)} sooner.`;
+}
+export function tally(p, d) {
+  const n = d.beaten ? d.quicker : d.slower;
+  if (!d.other) return "";
+  const s = n === 1 ? "" : "s";
+  return d.beaten ? `${n} district${s} farther out get${n === 1 ? "s" : ""} in at least ${MARGIN} minutes sooner.` : `It beats ${n} closer district${s} by at least ${MARGIN} minutes.`;
 }
 
 // The words for a find. A superlative must carry the limits it was judged under.
@@ -266,7 +301,7 @@ export function describe(f, [a, b], name) {
     };
     case "slowest": return {
       n: (f.kmh / MILE).toFixed(1), u: "mph", t: "Across the water, at walking pace",
-      d: `${a.name} faces ${name} across the Thames, ${miles(f.km)} away. It takes ${a.t[k]} minutes door to desk, the slowest going of any district with at least two samples and more than a mile and a quarter from its station.`,
+      d: `${a.name} faces ${name} across the Thames, ${miles(f.km)} away. It takes ${a.t[k]} minutes door to station, the slowest going of any district with at least two samples and more than a mile and a quarter from its station.`,
     };
     default: return {
       n: f.spread, u: "min", t: "The fairest place to meet",
@@ -280,7 +315,20 @@ export function normalise(s) {
 }
 
 // Rank search hits: whole-name start, then word start, then anywhere.
+// A postcode with its second half begun ("SW9 1", "N87AB") means that district
+// and no other: its sector if we have it, then the district, then its other
+// sectors. "SE2 9AB" is never SE21, and "SE1 9" is never SE19.
 export function search(index, query, limit = 7) {
+  const code = /^([a-z]{1,2}\d[a-z\d]?)(?: (\d)[a-z]{0,2}|(\d)[a-z]{2})$/.exec(normalise(query));
+  if (!code) return match(index, query, limit);
+  const like = (test) => index.filter((it) => it.code && test(normalise(it.code)));
+  for (const test of [(c) => c === `${code[1]} ${code[2] ?? code[3]}`, (c) => c === code[1], (c) => c.startsWith(`${code[1]} `)]) {
+    const found = like(test);
+    if (found.length) return found.slice(0, limit);
+  }
+  return [];
+}
+function match(index, query, limit) {
   const q = normalise(query);
   if (!q) return [];
   const tight = q.replace(/ /g, "");

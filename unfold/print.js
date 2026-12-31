@@ -31,6 +31,9 @@ function fit(x, text, width, weight, stretch, track) {
   return (100 * width) / w;
 }
 
+const credit = (x, left, first, P) => [first, "Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019."]
+  .forEach((t, i) => write(x, t, left, 657 + i * 10, face(8, 400, "normal"), P.ink));
+
 // "miles" and "minutes" begin alike, so only the ending turns over.
 function title(x, left, base, px, turn, P) {
   const track = -0.03 * px, font = face(px, 800, "condensed");
@@ -45,7 +48,7 @@ function title(x, left, base, px, turn, P) {
   x.restore();
 }
 
-export function sharing({ data, S, print, windowOn, rest, short, minuteish, labels, plan, goalAt }) {
+export function sharing({ data, S, print, windowOn, rest, short, minuteish, labels, plan, goalAt, asOf }) {
   const K = data.km_per_min;
   const snapshot = () => ({ follow: [...S.follow], demo: [], paper: S.paper });
   const fresh = () => labels.map((l) => ({ ...l, alpha: 0 }));
@@ -97,14 +100,51 @@ export function sharing({ data, S, print, windowOn, rest, short, minuteish, labe
     write(x, `Measured from ${short(k)}`, m, y, face(23, 800, "semi-condensed"), P.ink);
     const part = S.fold > 0.01 && S.fold < 0.99;
     const say = part
-      ? [`Caught ${Math.round(S.fold * 100)}% of the way from miles to minutes. The ink is the`, "journey: red ground is a short one, for nine on a Monday, and", "green a long one."]
+      ? [`Caught ${Math.round(S.fold * 100)}% of the way from miles to minutes. The ink is the`, "journey, by TfL’s planner: red ground is a short one and green", "a long one."]
       : minutes
-      ? ["Every place sits as far from the station as it takes to get there,", "door to desk, for nine on a Monday. Railways and river are pulled", `to fit. Half of all districts are drawn within ${minuteish(e.median)} of their time.`]
-      : ["The map as it is on the ground. The ink is the journey:", "red ground is a short one, for nine on a Monday, and green a long one,", "whatever the distance."];
+      ? ["Every place sits as far from the station as the journey in takes,", "door to station, by TfL’s planner. Railways and river are pulled", `to fit. Half of all districts are drawn within ${minuteish(e.median)} of their time.`]
+      : ["The map as it is on the ground. The ink is the journey:", "by TfL’s planner, red ground is a short one and green a long one,", "whatever the distance."];
     say.forEach((t, i) => write(x, t, W - m - 470, y - 5 + i * 22, body, P.ink));
-    ["Powered by TfL Open Data. Contains OS data © Crown copyright and database rights. River and borough edges: Office for National Statistics, Open Government Licence v3.0.",
-      "Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien. National Rail lines other than Thameslink are not drawn."]
-      .forEach((t, i) => write(x, t, m, H - 58 + i * 14, face(9.6, 400, "normal"), P.ink));
+    [`Powered by TfL Open Data, ${asOf}. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019.`,
+      "River and borough edges: Office for National Statistics, Open Government Licence v3.0. Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien.", "National Rail lines other than Thameslink are not drawn."]
+      .forEach((t, i) => write(x, t, m, H - 64 + i * 14, face(9.6, 400, "normal"), P.ink));
+    return c;
+  }
+
+  // One portrait picture to send: the sentence, and the map that shows it.
+  function card(say, width = 1080) {
+    const [W, H] = SIZE, z = width / W, m = 26, who = snapshot(), P = PAPERS[who.paper], k = S.dest;
+    const c = document.createElement("canvas"), x = c.getContext("2d", { alpha: false });
+    c.width = width;
+    c.height = Math.round(H * z);
+    x.scale(z, z);
+    x.fillStyle = P.paper;
+    x.fillRect(0, 0, W, H);
+    let px = 40, lines;
+    for (; px > 22; px--) {
+      x.font = face(px, 800, "condensed");
+      x.letterSpacing = `${-0.015 * px}px`;
+      lines = [""];
+      for (const w of say.split(" ")) {
+        const next = `${lines.at(-1)} ${w}`.trim();
+        if (x.measureText(next).width > W - 2 * m) lines.push(w);
+        else lines[lines.length - 1] = next;
+      }
+      if (lines.length <= 3) break;
+    }
+    x.letterSpacing = "0px";
+    lines.forEach((t, i) => write(x, t, m, 24 + px * 0.78 + i * px * 1.02, face(px, 800, "condensed"), P.ink, { track: -0.015 * px }));
+    const top = 24 + lines.length * px * 1.02 + 4, tall = 606 - top;
+    const v = windowOn(W, tall, z, [m, 14, W - m, tall - 16], { air: 4, bounds: [8, 4, W - 8, tall - 4] });
+    const { picture, f } = print(v, rest(k, 1), { who });
+    x.drawImage(picture, 0, top, W, tall);
+    x.save();
+    x.translate(0, top);
+    letter(x, { ...f, labels: fresh(), settle: true, style: { ...f.style, type: 12.5 } });
+    x.restore();
+    write(x, "London in minutes", m, 630, face(20, 800, "condensed"), P.ink);
+    write(x, `Distance here is journey time to ${short(k)}, by TfL’s journey planner`, m, 646, face(12.5, 600, "semi-condensed"), P.ink);
+    credit(x, m, `Powered by TfL Open Data, ${asOf}. © OpenStreetMap contributors.`, P);
     return c;
   }
 
@@ -132,10 +172,10 @@ export function sharing({ data, S, print, windowOn, rest, short, minuteish, labe
       const style = { ...f.style, type: 12.5 };
       letter(x, { ...f, style, labels: names, goal: goal && goalAt(goal, q.clock), glide, sprites: z, moving: !!goal, settle: i === 0, dt: 1000 / FPS });
       title(x, m - px * 0.04, 622, px, Math.min(Math.max((f.fold - 0.3) / 0.4, 0), 1), P);
-      write(x, `Measured from ${short(k)}, door to desk, for nine on a Monday`, m, 645, face(14, 600, "semi-condensed"), P.ink);
-      write(x, "TfL Open Data. © OpenStreetMap contributors. OS data © Crown copyright.", m, 661, face(8.5, 400, "normal"), P.ink);
+      write(x, `Measured from ${short(k)}, door to station, by TfL’s journey planner`, m, 645, face(14, 600, "semi-condensed"), P.ink);
+      credit(x, m, "Powered by TfL Open Data. © OpenStreetMap contributors.", P);
     };
     return film({ canvas: c, frames: clipFrames, fps: FPS, draw, tell });
   }
-  return { poster, clip };
+  return { poster, clip, card };
 }

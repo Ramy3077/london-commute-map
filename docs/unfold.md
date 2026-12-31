@@ -41,9 +41,29 @@
 
 - **Relief is the warp.** Shading comes from how tightly each patch is gathered. It adds no information the ruling does not already carry.
 - **The river** is cut into the cloth as a distance-to-bank field, so its engraved lines stretch with it.
-- **Night** is a second set of inks, not a second set of times. All journeys are still for nine on a Monday. The page follows the device's light or dark setting until told otherwise.
-- **The opening** uses the "twice as far, and there first" find: two lines swap length. Any key, touch or scroll ends it, and it never plays with reduced motion or on a link to a particular map.
+- **Night** is a second set of inks, not a second set of times. The journeys are the same. The page follows the device's light or dark setting until told otherwise.
+- **The opening** compares Manor Park with Peckham, five and eleven samples, rather than the most extreme pair, which rests on two samples in Pimlico. Two lines swap length, with one plain sentence for each beat, and it ends on the question "Where do you live?". Any key, touch or scroll ends it, and it never plays with reduced motion or on a link to a particular map.
 - **The film** is compressed with the browser's own encoder and wrapped by about 60 lines in `clip.js`, so nothing is uploaded and no library is loaded. Without WebCodecs it is recorded in real time.
+
+## Your own place
+
+Looking up a place replays the opening about it: back to miles, two lines, then the pull. The second line is its rival (`duel` in `core.js`): a district farther out that gets in sooner, or a nearer one it beats, whichever has the larger ratio of distances. Gaps under three minutes and one-sample districts do not count, and the sheet must draw the pair the way the words tell it. A test recounts every such claim, for all 145 districts and four stations, against `data/`. Tapping the map gives the same answer without the replay.
+
+"Get the picture to send" makes a 1080 x 1350 PNG with that sentence and that map.
+
+## One file to publish
+
+`node publish/build.mjs` writes `publish/unfold-london.html`: code, data and font inline, nothing to install. `--check` fails if the committed file is out of date. `node publish/check.mjs` opens it in Chromium and WebKit, phone and desktop, inside a sandboxed frame with a strict content policy, and fails on any console error or outside request. CI runs both.
+
+A sandboxed frame refuses downloads and the share sheet, and storage throws. The page stores nothing. Saving depends on where it is:
+
+| Where | Save | Share |
+| --- | --- | --- |
+| In a viewer that grants `downloads` (`await claude.use("downloads")`) | Asks the viewer, which may ask the reader | Hidden |
+| In any other frame, or a viewer that answers `null` | Hidden; hold or right-click the picture | Hidden |
+| On its own | An ordinary download | Shown if the browser can share files |
+
+A viewer's refusal for this view hides Save for good; "declined", "busy" and "too large" leave it there to try again. The address is only written when the page is not in a frame, so a published copy cannot be linked to one station.
 
 ## Decisions
 
@@ -55,6 +75,7 @@
 
 ## Limits
 
+- The planner was asked for arrivals by 9:00 on a Monday, but `build.py` keeps only durations and direct lines, not times of day. Night buses (N8, N26, N73, N205, N277) are listed in 11 of the 580 district entries, so a few journeys may not be morning ones. The page says so.
 - Frame rate was not measured on a real graphics chip. In a container without one, script cost while unfolding was 0.8 ms a frame at laptop size (median) and 3.7 ms at phone size with the processor slowed four times, against a budget of 16.7 ms. Planning the names costs about 15 ms and 50 ms once, before a move begins. If a device falls behind, the moving map drops resolution until it comes to rest.
 - The film was made in Chromium and in Firefox 162 on Linux, where H.264 High and Main reorder their frames and Baseline is used instead. Firefox's real-time recording works too, but drops frames on a slow device. WebKitGTK, which has no H.264 encoder here, cannot make a film and says so. Safari itself, macOS or iOS, has not been tried.
 - A smooth sheet passing every check on a 100 m grid is strong evidence against folds, not a proof between grid points.
