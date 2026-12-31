@@ -4,3 +4,4 @@ numpy>=1.26
 matplotlib>=3.8
 shapely>=2.0
 pytest>=8
+pyproj>=3.6

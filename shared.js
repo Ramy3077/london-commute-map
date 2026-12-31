@@ -8,6 +8,10 @@ export const MAX_PINS = 3;
 export const MAX_DAYS = 5;
 export const RANKS = ["mix", "total", "fair"];
 export const LIMIT = { min: 15, max: 75, step: 5 };   // a person's longest trip; 0 is no limit
+// What a home costs: rent for a size of home, or the price of a flat or house.
+export const SOLD = ["flat", "house"];
+export const HOMES = ["rentone", "renttwo", "rentthree", "rentfour", ...SOLD];
+export const BUDGET_MAX = 50_000_000;
 export const EXTRA = { min: 0, max: 30, step: 5 };    // minutes from the station to their desk
 // "Fairest" only considers areas whose average trip is within this many minutes
 // of the best one. Without it, places equally awful for everyone would win.
@@ -68,33 +72,46 @@ export function score(times, days) {
 // a is at least as quick as b for everyone, and quicker for someone.
 const beats = (a, b) => a.every((t, i) => t <= b[i]) && a.some((t, i) => t < b[i]);
 
+const least = xs => (xs.length ? Math.min(...xs) : null);
+
 // areas: [{code, times}]. Returns every area once, in one of four lists:
 //   ranked       qualifies; carries rank, and tied when another area shares it
-//   excluded     everyone can get there, but it breaks a rule: out says which
-//                ("limit", "far" or "central")
+//   excluded     everyone can get there, but it breaks a rule. outs lists every
+//                one: { why: "limit", who, by }, { why: "budget", by },
+//                { why: "central" } or { why: "far", by }
 //   unplaced     no figure for something being weighed; lacks says what
 //   unreachable  someone has no time (missing data, or no direct ride)
-// limits: each person's longest acceptable trip, 0 for none.
-// closest is the least anyone would have to stretch their limit for somewhere
-// to qualify.
-export function rankAreas(areas, days, { rank = "total", limits = [], central = true, criteria = [], weights = {} } = {}) {
+// limits: each person's longest acceptable trip, 0 for none. budget: the most
+// that cost(area) may be, 0 for none. An area with no known cost is unplaced
+// while there is a budget: it might fit and it might not.
+// closest: the least you would have to stretch for somewhere to qualify, in
+// minutes with the budget kept, and in pounds with the time limits kept.
+export function rankAreas(areas, days, { rank = "total", limits = [], central = true, criteria = [], weights = {}, budget = 0, cost = () => undefined } = {}) {
   const scored = [], unreachable = [];
   for (const a of areas) {
     const s = score(a.times, days);
     if (s) scored.push({ ...a, ...s });
     else unreachable.push({ ...a, missing: a.times.flatMap((t, i) => (isTime(t) ? [] : [i])) });
   }
-  const allowed = scored.filter(a => central || !isCentral(a.code));
-  const best = Math.min(...allowed.map(a => a.average));   // among places they would live
   const over = a => Math.max(0, ...a.times.map((t, i) => (limits[i] ? t - limits[i] : 0)));
-  const rule = a => (over(a) > 0 ? "limit"
-    : !central && isCentral(a.code) ? "central"
-    : rank === "fair" && a.average > best + FAIR_SLACK + 1e-9 ? "far" : "");
+  const above = a => (budget ? Math.max(0, cost(a) - budget) : 0);   // NaN when the cost is unknown
+  const own = a => [
+    ...a.times.flatMap((t, who) => (limits[who] && t > limits[who] ? [{ why: "limit", who, by: t - limits[who] }] : [])),
+    ...(above(a) > 0 ? [{ why: "budget", by: above(a) }] : []),
+    ...(!central && isCentral(a.code) ? [{ why: "central" }] : []),
+  ];
+  // The best possible trip is judged among places you could actually choose.
+  const best = Math.min(...scored.filter(a => !own(a).length).map(a => a.average));
+  const outs = a => {
+    const rules = own(a);
+    return !rules.length && rank === "fair" && a.average > best + FAIR_SLACK + 1e-9 ? [{ why: "far", by: a.average - best }] : rules;
+  };
   const [first, second] = rank === "fair" ? ["gap", "total"] : ["total", "gap"];
   const order = (a, b) => a[first] - b[first] || a[second] - b[second]
     || a.longest - b.longest || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 
-  const field = scored.filter(a => !rule(a));
+  const inside = scored.filter(a => !outs(a).length);
+  const field = inside.filter(a => !Number.isNaN(above(a)));
   let ranked, unplaced = [];
   if (rank === "mix") ({ ranked, unplaced } = weigh(scored, field, criteria, weights));
   else {
@@ -106,11 +123,15 @@ export function rankAreas(areas, days, { rank = "total", limits = [], central = 
       if (a.tied) prev.tied = true;
     });
   }
+  unplaced.push(...inside.filter(a => Number.isNaN(above(a))).map(a => ({ ...a, lacks: ["cost"] })));
   for (const a of ranked) a.unbeaten = !scored.some(b => beats(b.times, a.times));
   return {
     ranked, unplaced, unreachable,
-    excluded: scored.filter(rule).sort(order).map(a => ({ ...a, out: rule(a) })),
-    closest: allowed.length ? Math.min(...allowed.map(over)) : null,
+    excluded: scored.map(a => ({ ...a, outs: outs(a) })).filter(a => a.outs.length).sort(order),
+    closest: {
+      mins: least(scored.filter(a => central || !isCentral(a.code)).filter(a => above(a) === 0).map(over)),
+      cost: least(scored.filter(a => central || !isCentral(a.code)).filter(a => over(a) === 0).map(above).filter(isFinite)),
+    },
   };
 }
 
@@ -124,7 +145,7 @@ export function duration(mins) {
 export function explain(rank, people = 2) {
   const your = people > 2 ? "all your" : "both your";
   return {
-    mix: "Scores every district on what you say matters, from 0 to 100. It knows nothing about rent or prices.",
+    mix: "Scores every district on what you say matters, from 0 to 100, and puts the best match first.",
     total: `Adds up ${your} travel for a whole week, there and back, and puts the lowest total first.`,
     fair: `Puts the smallest gap between your weekly travel times first, skipping anywhere that adds more than ${FAIR_SLACK} minutes to your best possible average trip.`,
   }[rank];
@@ -191,8 +212,10 @@ export function parseShared(hash, knownDests, knownCodes, layers = []) {
     people,
     rank: RANKS.includes(q.get("rank")) ? q.get("rank") : "total",
     ...parseWeights(q.get("w"), known),
+    home: HOMES.includes(q.get("home")) ? q.get("home") : HOMES[1],
+    budget: Math.min(BUDGET_MAX, /^\d{1,9}$/.test(q.get("budget") ?? "") ? Number(q.get("budget")) : 0),
     central: q.get("central") !== "0",
-    by: known.includes(by) || people.some((_, i) => by === "abc"[i]) ? by : "",
+    by: known.includes(by) || (known.includes("cost") && SOLD.includes(by)) || people.some((_, i) => by === "abc"[i]) ? by : "",
     route: q.get("route") === "direct" ? "direct" : "any",
     pins: [...new Set((q.get("pin") || "").split(","))].filter(c => knownCodes.includes(c)).slice(0, MAX_PINS),
   };
@@ -204,6 +227,8 @@ export function sharedHash(s) {
   return "#shared=" + s.people.map(personHash).join(",")
     + `&rank=${s.rank}`
     + (s.rank === "mix" ? `&w=${weightsHash(s.weights)}` : "")
+    + (s.home && (s.budget || s.home !== HOMES[1]) ? `&home=${s.home}` : "")
+    + (s.budget ? `&budget=${s.budget}` : "")
     + (s.central === false ? "&central=0" : "")
     + (s.by ? `&by=${s.by}` : "")
     + (s.route === "direct" ? "&route=direct" : "")

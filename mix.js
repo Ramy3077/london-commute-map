@@ -5,7 +5,7 @@
 
 export const MAX_WEIGHT = 4;
 export const WEIGHT_WORDS = ["Off", "A little", "Some", "A lot", "Most"];
-export const DEFAULT_WEIGHTS = { total: 3, gap: 2 };
+export const DEFAULT_WEIGHTS = { total: 3, gap: 2 };   // for a link that gives none
 // Short trips can be turned down but not off. Otherwise a place an hour from
 // both of you wins on being equally far.
 export const minWeight = id => (id === "total" ? 1 : 0);

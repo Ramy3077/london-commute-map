@@ -12,36 +12,56 @@ Found by using it as a couple, one at King's Cross three days a week and one at 
 6. A shared link could not carry what the two of you had decided matters.
 7. It said nothing about cost.
 
-Points 1 to 6 are addressed. Point 7 is not: see below.
+All seven are addressed, the last with the limits described below.
 
 ## What is used
 
-Every figure is for a postcode district, or a postcode sector for the 28 sector codes in the shipped data. All of it comes from TfL data already in this repository, under the Open Government Licence v3.0, built on 15 October 2026.
+Everything here is under the Open Government Licence v3.0. "District" means a postcode district, or a postcode sector for the 28 sector codes in the shipped data.
 
-| Measure | How it is worked out | Districts with a figure |
-|---|---|---|
-| Trip times | TfL Journey Planner, arriving 09:00 on a Monday, median of the sample points | 145 of 145 |
-| Trips with no change | Share of the week's trips with a single-seat ride. It counts only where the typical direct ride is within 10 minutes of the fastest route | 145 of 145 |
-| TfL station within a walk | Share of sample points with a station within 1 km in a straight line | 113 of 145 |
-| TfL lines nearby | Lines within 1 km of a typical sample point (median) | 96 of 145 |
-| Zone of nearest TfL station | Zone of the station nearest to a typical sample point. Boundary stations count as the lower zone | 96 of 145 |
+| Measure | Source and date | Area level | Districts with a figure |
+|---|---|---|---|
+| Rent for a 1, 2, 3 or 4-bed home | ONS Price Index of Private Rents, November 2026 | **Borough** | 141 of 145 |
+| Flat sold for | HM Land Registry Price Paid Data, 2025 | District | 139 of 145 |
+| House sold for | HM Land Registry Price Paid Data, 2025 | District | 121 of 145 |
+| Park within a walk | OS Open Greenspace, release current on 31 December 2026 | District | 137 of 145 |
+| Trip times | TfL Journey Planner, built 15 October 2026 | District | 145 of 145 |
+| Trips with no change | Same | District | 145 of 145 |
+| TfL station within a walk | TfL station list, built 15 October 2026 | District | 113 of 145 |
+| TfL lines nearby | Same | District | 96 of 145 |
+| Zone of nearest TfL station | Same | District | 96 of 145 |
 
-- **Why some are missing:** the station list stops at the edge of the map. Near the edge, a closer station might exist outside it. A district where that could affect more than a quarter of its points has no figure.
-- **National Rail:** the list has Tube, DLR, Overground and Elizabeth line stations. Places served only by National Rail look worse than they are, mostly in south-east London. The three station measures are therefore off until someone turns them on, and the page says this beside the slider, the list, the map colours and the comparison when they are used.
+Rents, prices and parks were fetched on 31 December 2026 by `scripts/fetch_open_data.py`. `data/raw/sources.json` records each address, licence and file date.
+
+## How each figure is worked out, and what to watch
+
+**Rent**
+- A district shows the average rent of the borough where most of its 2025 sales were. Every district in a borough therefore shows the same rent.
+- 18 districts have under 75% of their sales in that borough. N4 is 50% Hackney. The page says so and treats the figure as thin.
+- ONS covers existing tenancies as well as new lets, so a home on the market now may cost more.
+- ONS publishes no figure for the City of London, so EC1A, EC2R, EC3N and EC4Y have none.
+
+**Sale prices**
+- The median of standard sales (category A), new and old, of every size. Flats and houses are kept apart because a mix of the two misleads: in E17 the median flat sold for about £428,000, and the median of all homes was about £545,000.
+- Under 10 sales gives no figure. From 10 to 29, the price is rounded to £10,000, marked "about", and drawn pale. The number of sales is always shown.
+- **Some late 2025 sales may still be missing**, because registration takes time. Counts and prices can move when the file is fetched again.
+
+**Park within a walk**
+- The share of the district within 500 m, in a straight line, of a public park or garden of at least 2 hectares. Land inside parks is left out. The park named is the one most of the district can reach.
+- Only sites that OS calls a public park or garden count. Playing fields, woods and some marshes and commons do not. A railway or river can make the real walk longer.
+
+**Budget**
+- It is one amount for the household. It is compared with the borough's average rent or the district's median price, so cheaper homes exist in places that drop out, and dearer ones in places that stay.
+- It does not include bills, council tax, fares, a deposit or a mortgage.
+- With a budget set, a district with no cost figure is listed as not placed. It is not assumed to fit.
+
+**Stations**
+- The station list stops at the edge of the map. A district where a closer station outside could affect more than a quarter of its points has no figure. Parks follow the same rule.
+- The list has Tube, DLR, Overground and Elizabeth line stations. Places served only by National Rail look worse than they are, mostly in south-east London. These three sliders are therefore off and folded away until someone wants them.
+- A direct ride counts as "no change" only when it is within 10 minutes of the fastest route.
 
 ## What is left out
 
-These were wanted and are not in the map. Their publishers could not be reached from the environment this was built in, and no copy from another source was used instead.
-
-| Wanted | Publisher | Area the figure would describe |
-|---|---|---|
-| Typical rents | ONS Price Index of Private Rents | Borough. Every district in a borough would show the same figure, so it is not a neighbourhood rent |
-| Sale prices | HM Land Registry Price Paid Data, 2025 | Postcode district, or sector for the 28 sector codes. A district with few sales should show no figure |
-| Parks | OS Open Greenspace | Outline of each public park or garden, so distance can be worked out per sample point and summed up per postcode district |
-| Night Tube and step-free access | TfL API | Station. Not in the script |
-| More workplaces | TfL Journey Planner | Same as the trip times. Not in the script |
-
-`python3 scripts/fetch_open_data.py` fetches the first three into `data/raw/`. It drops the addresses and full postcodes of sales, because the licence limits how addresses can be reused. It has been tested on small made-up files in each format, not on the live ones. The addresses and licences in it were written from knowledge, so check the licence pages it lists before publishing the data.
+Night Tube, step-free access, more workplaces, bills, council tax, schools and crime. The page says the figures do not cover them.
 
 ## Adding a measure
 
