@@ -211,7 +211,6 @@ const along = hops.map(([l, a, b], i) => {
   const path = []; for (let v = b; v !== a; v = from.get(v)[0]) path.unshift(from.get(v)[1]);
   return path;
 });
-const onRail = new Set(runs.flatMap(r => r.calls));
 const data = {
   river: JSON.parse(readFileSync(new URL("../data/river.json", import.meta.url))).ring,
   about: { period: "a weekday journey arriving at 09:00", order: `TfL route sequences fetched ${ORDER_DATE}, via tfl-ts (MIT)`, learned: journeys.length, apart: { ...report(apart.map(([g, m]) => g - m)), give, inside: Math.round(100 * inside(give)) }, fitted: report(miss(net, journeys)) },
@@ -220,7 +219,7 @@ const data = {
   access: net.access.map(x => round(x, 1)),
   stations: stations.map(s => ({ name: s.name, lat: round(s.lat, 5), lng: round(s.lng, 5),
     lines: [...new Map(lines.map((l, i) => [l.id, i, l]).filter(([, , l]) => l.hops.some(h => h.includes(s.name)))).values()],
-    ...(s.rail && !onRail.has(s.name) ? { rail: 1 } : {}), ...(AKA[s.name] ? { aka: AKA[s.name] } : {}) })),
+    ...(AKA[s.name] ? { aka: AKA[s.name] } : {}) })),
   hops: hops.map(([l, a, b, m]) => [l, a, b, round(m, 2)]),
   along: Object.fromEntries(along.map((p, i) => [i, p]).filter(([, p]) => p)),
   bends: hops.map(h => [...tangent(h, h[1], h[2]), ...tangent(h, h[2], h[1])].map(v => round(v, 4))),

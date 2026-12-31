@@ -182,17 +182,27 @@ test("eight people differ in shape and stay apart in colour for colour-blind eye
   assert.ok(least > 0.1, `closest pair ${least}`);
 });
 
-test("the published accuracy is the one the page prints", () => {
-  const { hidden, fitted, choice, test: judged, learned } = net.about;
-  if (judged) {
-    assert.equal(fitted.n, learned); assert.ok(judged.homes >= 12 && judged.minutes.ours.n >= 200);
-    for (const k of Object.keys(judged.groups.at(-1).rules).slice(1)) assert.ok(judged.verdict[k], k);
-    return;
+test("what the page says about its accuracy is what the test found", () => {
+  const { apart, learned, fitted, test: judged } = net.about;
+  assert.equal(fitted.n, learned);
+  assert.ok(apart.mean > fitted.mean, "journeys set aside should be the harder ones");
+  assert.ok(judged.homes >= 20 && judged.minutes.ours.n >= 400 && judged.places === 24);
+  assert.ok(judged.minutes.ours.mean < judged.minutes.line.mean && judged.inside >= 80);
+  // The page's table claims a win. If a new build loses to a simple rule, the page has to change.
+  for (const [k, v] of Object.entries(judged.verdict)) assert.equal(v, "better", k);
+  judged.groups.forEach(g => assert.ok(g.late[0] <= g.usual && g.usual <= g.late[1]));
+});
+
+test("fast trains are drawn along joined-up track", () => {
+  for (const [i, path] of Object.entries(net.along)) {
+    let [, here, end] = net.hops[i];
+    for (const j of path) { const [, a, b] = net.hops[j]; assert.ok(a === here || b === here); here = a === here ? b : a; assert.notEqual(j, +i); }
+    assert.equal(here, end);
   }
-  assert.equal(fitted.n, 580); assert.equal(hidden.n, 580);
-  assert.ok(hidden.mean > fitted.mean, "hidden error should be the worse, and it is the one shown");
-  assert.ok(hidden.mean < 5 && choice.groups >= 1000);
-  // The page says the model picks no better than one fixed answer. If a new
-  // build changes that, the sentence in app.js has to change too.
-  assert.ok(choice.always.extra <= choice.extra, "about() in app.js says otherwise");
+});
+
+test("National Rail is there, and Clapham Junction to Victoria is quick", () => {
+  assert.ok(net.lines.filter(l => l.mode === "rail").length > 5);
+  for (const name of ["Clapham Junction", "Lewisham", "Peckham Rye", "East Croydon", "Surbiton", "Bromley South", "Ealing Broadway", "Wimbledon"]) assert.ok(at(name) >= 0, name);
+  assert.ok(trips[at("Clapham Junction")].minutes[at("Victoria")] <= 22);
 });

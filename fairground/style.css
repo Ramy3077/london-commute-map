@@ -86,7 +86,8 @@ h3 { font-size: 16px; font-weight: 700; margin: 26px 0 10px; }
 .row .who small { display: block; font-size: 13.5px; color: var(--soft); }
 .row .min { font-weight: 800; font-size: 22px; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.05; }
 .row .min small { font-size: 13px; font-weight: 600; }
-.row .min em { display: block; font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--lamp); }
+.row .min em { display: block; font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--soft); margin-top: 3px; }
+.row.far .min em { font-weight: 700; color: var(--lamp); }
 .row .x { width: 44px; margin-right: -12px; height: 44px; border: 0; background: none; color: var(--soft); font-size: 20px; }
 .row .x:hover { color: var(--cream); }
 /* One bulb a minute. */
@@ -119,6 +120,10 @@ input { width: 100%; min-height: 46px; background: var(--ground); border: 2px so
 input::placeholder { color: #8fa99b; }
 .about { margin-top: 6px; }
 .about p { font-size: 15px; color: var(--soft); margin-bottom: 10px; max-width: 58ch; }
+.about table { border-collapse: collapse; width: 100%; margin: 4px 0 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.about th, .about td { padding: 7px 0 7px 10px; text-align: right; vertical-align: bottom; border-bottom: 1px solid var(--edge); font-weight: 400; color: var(--soft); }
+.about th:first-child { text-align: left; padding-left: 0; }
+.about tbody tr:first-child > * { color: var(--cream); font-weight: 700; }
 footer { margin-top: 22px; font-size: 12.5px; color: var(--soft); display: grid; gap: 8px; }
 
 dialog { position: fixed; inset: 0 auto 0 0; width: 424px; height: 100dvh; max-width: 100vw; max-height: none; border: 0; padding: 24px; background: var(--deep); color: var(--cream); margin: 0; overflow-y: auto; }
