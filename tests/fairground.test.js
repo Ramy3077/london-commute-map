@@ -199,6 +199,19 @@ test("what the page says about its accuracy is what the test found", () => {
   judged.groups.forEach(g => assert.ok(g.late[0] <= g.usual && g.usual <= g.late[1]));
 });
 
+test("what the page says about Friday and Saturday is what was found", () => {
+  const { friday, saturday, monday } = net.about.test.later, us = d => d.groups.at(-1).rules["Fair Ground"];
+  assert.deepEqual([friday.date, saturday.date], ["20270115", "20270130"]);
+  // Friday: as good as Monday, and clearly better than the simple rules.
+  assert.ok(us(friday).near >= us(monday).near - 3 && us(friday).extra <= us(monday).extra + 0.5);
+  const { "Same rail map, five averages": five, ...simple } = friday.verdict;
+  for (const [k, v] of Object.entries(simple)) assert.equal(v, "better", k);
+  assert.ok(five);
+  // Saturday: worse, no clear lead over the place nearest the middle, and disrupted.
+  assert.ok(us(saturday).near < us(friday).near && saturday.verdict["Nearest to the middle"] === "no clear difference");
+  assert.deepEqual(saturday.closures, ["central", "mildmay", "piccadilly", "waterloo-city"]); assert.deepEqual(friday.closures, []);
+});
+
 test("fast trains are drawn along joined-up track", () => {
   for (const [i, path] of Object.entries(net.along)) {
     let [, here, end] = net.hops[i];

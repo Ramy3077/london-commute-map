@@ -77,6 +77,33 @@ Yes. Random groups chose between 24 places, and TfL's own times decided who was 
 
 A fitted straight line picks the same places as "nearest to whoever is furthest away". The first version, which had real times to only four stations, lost to always answering Liverpool Street. On that same four-way choice, this one picks the fairest 74% of the time against 63%, and adds 0.7 minutes against 1.6. For groups of four or more that lead (70% against 63%) could still be chance.
 
+### Does it work when friends actually meet?
+
+**On a Friday evening, yes: as well as on a Monday morning. On a Saturday with engineering works, no better than a simple rule.** The model only ever learned Monday mornings and was not changed for this. The 23 homes and 16 places were fixed before any of these times were fetched. Brackets are 95% ranges.
+
+| Groups of 2 to 8, choosing between 16 places | Friday, arriving 19:30 | Monday, arriving 09:00 |
+|---|---|---|
+| **Fair Ground** picks the fairest | **45%** (25 to 64) | 41% (28 to 62) |
+| **Fair Ground** within 3 minutes of it | **73%** (53 to 87) | 68% (53 to 86) |
+| **Fair Ground** adds, on average | **2.2 min** (1.2 to 4.0) | 2.4 min (1.4 to 3.5) |
+| Nearest the middle: fairest, within 3, added | 23%, 43%, 6.0 min | 23%, 40%, 5.9 min |
+| Nearest to whoever is furthest away | 19%, 40%, 5.7 min | 21%, 37%, 5.6 min |
+| Always Liverpool Street | 14%, 29%, 6.8 min | 21%, 39%, 5.3 min |
+| Always Tottenham Court Road, best with hindsight | 11%, 33%, 6.4 min | 12%, 36%, 5.3 min |
+| One journey: average error, within 5 minutes | 3.2 min, 83% | 3.1 min, 84% |
+
+On Friday its lead over every simple rule is larger than chance for coming within three minutes and for minutes added. For picking the very fairest, the lead over the place nearest the middle could be chance.
+
+| Stress test: Saturday 30 January 2027, arriving 14:00 | Fairest | Within 3 minutes | Added |
+|---|---|---|---|
+| **Fair Ground** | 36% (17 to 59) | 57% (31 to 86) | 5.1 min (1.4 to 9.4) |
+| Nearest to whoever is furthest away | 20% | 39% | 5.3 |
+| Nearest the middle | 22% | 40% | 5.8 |
+
+That Saturday had the fewest closures of the four checked, but the Central, Piccadilly, Mildmay and Waterloo & City lines still had planned work. It is one disrupted day, not a typical Saturday. Journeys ran 3.2 minutes over the estimate on average, and the page's range for the longest journey held 58% of the time, against 80% on the Friday. The page knows nothing about closures.
+
+The page's times stay weekday-morning ones, and it says so. On the learning journeys, Friday was 0.4 minutes quicker than the model on average, so an evening version would change nothing worth showing. One Friday and one Saturday were tested. Late nights, Sundays and last trains weren't.
+
 ### Is the detailed model worth having?
 
 For the times, yes. For the choice, no. A plain version uses the same rail map and trains with five averages for all of London: minutes a stop, a kilometre, a change, a kilometre on foot, and to set out.
@@ -93,10 +120,11 @@ The differences in the first three rows could be chance, so the rail map is what
 
 ### Where its times come from
 
-They are **estimates** for a weekday arrival at 09:00. There is no data here on evenings, weekends or last trains, and the page says so beside the answer.
+They are **estimates** for a weekday arrival at 09:00. The page says so beside the answer.
 
 - `scripts/fetch_tfl_times.py` asked TfL's journey planner for the 1,750 journeys in `scripts/tfl_plan.json`, arriving on Monday 11 January 2027. The replies are in `data/raw/`.
 - `scripts/build_network.mjs` learns from 1,026 of them. TfL lines follow TfL's own order of stations ([tfl-ts](https://www.npmjs.com/package/tfl-ts), MIT). National Rail trains are the ones TfL offered in its answers. Waits, changes, walks and buses are fitted.
+- `scripts/fetch_tfl_times.py --out-of-hours` fetched another 1,750, for Friday 15 and Saturday 30 January 2027. They are only used to test, never to learn from.
 - `scripts/compare_rules.mjs` runs the test on the other 724: 26 homes to 24 places, and 100 random pairs. No learning journey starts at a test home or touches eight of the 24 places. Every modelling choice was made, and committed, before this set was opened.
 
 | Journey times | Average error | Within 5 minutes |
@@ -112,11 +140,7 @@ They are **estimates** for a weekday arrival at 09:00. There is no data here on 
 - With 23 homes the ranges are wide. They cover a different choice of homes, not a different choice of places.
 - It suggests stations, not venues.
 
-### Evenings and Saturdays
-
-`python3 scripts/fetch_tfl_times.py --out-of-hours` asks for 1,750 journeys arriving at 19:30 on a Friday and 14:00 on a Saturday, into files of its own in `data/raw/`. It picks the days with the fewest planned closures, takes about 45 minutes and carries on where it stopped. The test was chosen before any of it was fetched (`scripts/make_out_of_hours_plan.mjs`): 23 homes to 16 places on each day. The learning half asks morning journeys again, so the time of day is the only thing that changes. The page doesn't use any of this yet.
-
-To rebuild: `npm install --no-save tfl-ts@2.19.0 uk-railway-stations@1.13.0`, then `node scripts/build_network.mjs` and `node scripts/compare_rules.mjs --write`. Each takes about a minute. `tests/fairground_browser.cjs` drives the page with Playwright and is not part of CI.
+To rebuild: `npm install --no-save tfl-ts@2.19.0 uk-railway-stations@1.13.0`, then `node scripts/build_network.mjs` and `node scripts/compare_rules.mjs --write`. They take one to two minutes each. `tests/fairground_browser.cjs` drives the page with Playwright and is not part of CI.
 
 ## Files
 
