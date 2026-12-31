@@ -66,12 +66,14 @@ export async function film(job) {
 async function encode(use, { canvas, frames, fps, draw, tell }) {
   const { width, height } = canvas;
   const samples = [];
-  let failed = null, setup = null, last = -1;
+  const most = (4 * use.config.bitrate * frames) / fps / 8; // some encoders ignore the bitrate
+  let failed = null, setup = null, last = -1, size = 0;
   const enc = new VideoEncoder({
     error: (e) => { failed = e; },
     output: (chunk, meta) => {
       if (chunk.timestamp <= last) failed = new Error("frames came back out of order");
       last = chunk.timestamp;
+      if ((size += chunk.byteLength) > most) failed = new Error("the encoder ignored its bitrate");
       setup ??= meta?.decoderConfig;
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);

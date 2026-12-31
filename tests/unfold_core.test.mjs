@@ -239,3 +239,21 @@ test("a film moves on to the next codec when an encoder reorders its frames", as
     assert.deepEqual(used, ["avc1.640028", "avc1.4d0028", "avc1.42e028"]);
   } finally { [globalThis.VideoEncoder, globalThis.VideoFrame] = keep; }
 });
+
+test("a film far over its bitrate is refused, not offered", async () => {
+  // WebKitGTK ignores the bitrate: 111 MB for ten seconds, which it cannot play.
+  const { film } = await import("../unfold/clip.js");
+  const keep = [globalThis.VideoEncoder, globalThis.VideoFrame];
+  globalThis.VideoFrame = class { constructor(_, o) { Object.assign(this, o); } close() {} };
+  globalThis.VideoEncoder = class {
+    static async isConfigSupported() { return { supported: true }; }
+    constructor(o) { this.o = o; this.state = "unconfigured"; this.encodeQueueSize = 0; }
+    configure() { this.state = "configured"; }
+    encode(f) { this.o.output({ timestamp: f.timestamp, type: "key", byteLength: 400000, copyTo() {} }, { decoderConfig: { description: new Uint8Array([1]) } }); }
+    async flush() {}
+    close() { this.state = "closed"; }
+  };
+  try {
+    await assert.rejects(film({ canvas: { width: 64, height: 64 }, frames: 30, fps: 30, draw() {}, tell() {} }), /no recorder/);
+  } finally { [globalThis.VideoEncoder, globalThis.VideoFrame] = keep; }
+});
