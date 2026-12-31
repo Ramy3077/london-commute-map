@@ -283,3 +283,23 @@ test("the Docker image includes every script the page loads", () => {
   assert.match(read("Dockerfile"), /COPY fonts \/srv\/fonts/);
   for (const f of used) assert.match(read("Dockerfile"), new RegExp(`COPY .*\\b${f.replace(".", "\\.")}\\b`));
 });
+
+test("the smallest change never points at somewhere that would still not be placed", () => {
+  const area = (code, t, cost, park) => ({ code, times: [t, 20], cost, park });
+  const criteria = [{ id: "total", better: "low", of: a => a.total }, { id: "park", better: "high", of: a => a.park }];
+  const opts = { rank: "mix", criteria, weights: { total: 3, park: 2 }, limits: [30, 0], budget: 1000, cost: a => a.cost };
+  // NoPark is nearest on both counts, but has no park figure and parks count.
+  const areas = [area("NoPark", 32, 900), area("Late", 38, 900, 50), area("NoParkDear", 25, 1010), area("Dear", 25, 1200, 50)];
+  const { ranked, closest } = rankAreas(areas, [5, 5], opts);
+  assert.equal(ranked.length, 0);
+  assert.deepEqual(closest, { mins: 8, cost: 200 });
+  assert.deepEqual(rankAreas(areas, [5, 5], { ...opts, limits: [38, 0] }).ranked.map(a => a.code), ["Late"]);
+  assert.deepEqual(rankAreas(areas, [5, 5], { ...opts, weights: { total: 3, park: 0 } }).closest, { mins: 2, cost: 10 });
+});
+
+test("a place of unknown cost does not set the best trip that others are judged by", () => {
+  const areas = [{ code: "Unknown", times: [5, 5] }, { code: "Known", times: [30, 30], cost: 900 }];
+  const r = rankAreas(areas, [5, 5], { rank: "fair", budget: 1000, cost: a => a.cost });
+  assert.deepEqual(r.ranked.map(a => a.code), ["Known"]);
+  assert.deepEqual(r.unplaced.map(a => a.code), ["Unknown"]);
+});
