@@ -632,7 +632,9 @@ $("clip").onclick = async () => {
     out.hidden = false;
     $("film-save").onclick = () => save(filmUrl, file.name);
     $("film-share").hidden = !navigator.canShare?.({ files: [file] });
-    $("film-share").onclick = () => navigator.share({ files: [file], title: "London in minutes" }).catch(() => {});
+    $("film-share").onclick = () => navigator.share({ files: [file], title: "London in minutes" }).catch((e) => {
+      if (e.name !== "AbortError") note.textContent = "Sharing did not work here. Save the film instead."; // AbortError: they closed the sheet
+    });
     note.textContent = `Ready, ${(clipFrames / 30).toFixed(0)} seconds, ${(blob.size / 1e6).toFixed(1)} MB. It loops.`;
     $("film-save").focus({ preventScroll: true });
   } catch (e) {
