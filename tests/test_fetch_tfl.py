@@ -80,3 +80,82 @@ def test_the_plan_keeps_its_test_secret():
     matrix = {(names[a], names[b]) for k, a, b in plan["journeys"] if k == "matrix"}
     assert matrix == {(h, p) for h in plan["homes"] for p in plan["places"] + plan["hidden"]}
     assert len({(a, b) for _, a, b in plan["journeys"]}) == len(plan["journeys"]) <= f.MOST_REQUESTS - 50
+
+
+STATUS = lambda *shut: [{"id": x, "lineStatuses": [{"statusSeverity": 4 if x in shut else 10}]} for x in ("victoria", "northern", "dlr")]
+
+
+def later(tmp_path, *argv, status=None, today=dt.date(2026, 12, 31)):
+    asked, naps, clock = [], [], []
+
+    def fetch(url):
+        asked.append(url)
+        if "/Status/" in url:
+            return status(url) if status else (200, STATUS(*(["victoria"] if "2027-01-08/to" in url else [])), 0)
+        return 200, BODY, 0
+    code = f.main(["--out-of-hours", *argv], fetch=fetch, sleep=naps.append, out=tmp_path, today=today)
+    file = tmp_path / "tfl-out-of-hours.jsonl"
+    return code, asked, naps, [json.loads(x) for x in file.read_text().splitlines()] if file.exists() else []
+
+
+def test_out_of_hours_picks_quiet_days_and_leaves_the_first_download_alone(tmp_path):
+    for name in ("tfl-journeys.jsonl", "tfl-state.json"):
+        (tmp_path / name).write_text("untouched, and not even JSON")
+    code, asked, naps, rows = later(tmp_path, "--limit", "20")
+    assert code == 0 and len(asked) == 20 and len(rows) == 12 and len(naps) == 19
+    assert all(u.startswith("https://api.tfl.gov.uk/Line/") for u in asked[:8])
+    state = json.loads((tmp_path / "tfl-out-of-hours-state.json").read_text())
+    assert state == {"requests": 20, "dates": {"friday": "20270115", "saturday": "20270109"}, "closures": {"friday": [], "saturday": []}}
+    for u, r in zip(asked[8:], rows):
+        assert ("date=20270115" in u and "time=1930" in u) if r["when"] == "friday" else ("date=20270109" in u and "time=1400" in u)
+    _, again, _, rows = later(tmp_path, "--limit", "4", today=dt.date(2027, 1, 3))      # same days, no second look
+    assert len(rows) == 16 and not any("/Status/" in u for u in again) and not set(again) & set(asked)
+    assert len({(r["from"], r["to"], r["when"]) for r in rows}) == 16
+    for name in ("tfl-journeys.jsonl", "tfl-state.json"):
+        assert (tmp_path / name).read_text() == "untouched, and not even JSON"
+
+
+def test_out_of_hours_goes_on_when_closures_are_unknown(tmp_path):
+    for answer in ((500, None, 0), (200, {"odd": 1}, 0), (200, [{"id": "x"}], 0)):
+        out = tmp_path / str(answer[0]) / type(answer[1]).__name__
+        code, _, _, rows = later(out, "--limit", "10", status=lambda u: answer)
+        state = json.loads((out / "tfl-out-of-hours-state.json").read_text())
+        assert code == 0 and len(rows) == 2 and state["dates"] == {"friday": "20270108", "saturday": "20270109"}
+        assert state["closures"] == {"friday": None, "saturday": None}
+
+
+def test_never_faster_than_a_request_every_1_25_seconds(tmp_path, monkeypatch):
+    now, times = [0.0], []
+    monkeypatch.setattr(f.time, "monotonic", lambda: now[0])
+
+    def nap(s):
+        now[0] += s
+
+    def fetch(url):
+        times.append(now[0])
+        now[0] += 0.2
+        return (200, STATUS(), 0) if "/Status/" in url else ((200, BODY, 0) if len(times) % 3 else (500, None, 0))
+    f.main(["--out-of-hours", "--gap", "0", "--limit", "60"], fetch=fetch, sleep=nap, out=tmp_path, today=dt.date(2026, 12, 31))
+    assert len(times) == 60 and min(b - a for a, b in zip(times, times[1:])) >= 1.25 - 1e-9
+
+
+def test_days_are_ordinary_ones():
+    assert f.easter(2027) == dt.date(2027, 3, 28) and f.easter(2028) == dt.date(2028, 4, 16)
+    for start in range(500):
+        today = dt.date(2026, 12, 1) + dt.timedelta(days=start)
+        for n in (4, 5):
+            days = f.next_days(today, n)
+            assert all(d.weekday() == n and (d - today).days >= 7 for d in days)
+            assert not {dt.date(2027, 3, 26), dt.date(2027, 3, 27), dt.date(2027, 1, 1), dt.date(2026, 12, 25)} & set(days)
+
+
+def test_the_out_of_hours_plan_keeps_its_test_secret():
+    plan, first = (json.loads((f.HERE / n).read_text()) for n in ("tfl_plan_out_of_hours.json", "tfl_plan.json"))
+    names = [s[0] for s in plan["stations"]]
+    learned = {(names[a], names[b]) for p in (plan, first) for k, a, b, *_ in p["journeys"] if k == "train"}
+    assert not (set(plan["homes"]) | set(plan["hidden"])) & {x for p in learned for x in p}
+    for when in ("friday", "saturday"):
+        mine = [j for j in plan["journeys"] if j[3] == when]
+        assert {(names[a], names[b]) for k, a, b, _ in mine if k == "matrix"} == {(h, p) for h in plan["homes"] for p in plan["places"] + plan["hidden"]}
+        assert sum(j[0] == "train" for j in mine) == 507
+    assert len({tuple(j[1:]) for j in plan["journeys"]}) == len(plan["journeys"]) <= f.MOST_REQUESTS - 50
