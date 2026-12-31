@@ -83,6 +83,32 @@ const out = process.argv[2];
       await p.waitForFunction(() => !window.unfold.S.anim, null, { timeout: 20000 });
       assert.deepEqual(await p.evaluate(() => window.unfold.S.weights), [0, 0, 1, 0, 0]);
       check("interrupted journeys settle");
+      // There, onward, and back again, each in mid-air: the last frame before
+      // rest must already look like rest.
+      const jump = await p.evaluate(async () => {
+        const { S, go } = window.unfold, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        go({ dest: 0, fold: 1, ms: 0 });
+        go({ dest: 1 }); await wait(1200);
+        go({ dest: 2 }); await wait(1300);
+        go({ dest: 1 });
+        let before = S.colour;
+        while (S.anim) { before = S.colour; await new Promise(requestAnimationFrame); }
+        return Math.max(...S.colour.map((c, i) => Math.abs(c - before[i])));
+      });
+      assert.ok(jump < 0.2, `colour jumps by ${jump}`);
+      check("there, onward and back again lands without a jump");
+      // The fairest place visits four maps. Each must land before the next leaves.
+      const landed = await p.evaluate(async () => {
+        const { S } = window.unfold, seen = new Set(), t0 = performance.now();
+        document.querySelectorAll("#finds button")[3].click();
+        while (seen.size < 4 && performance.now() - t0 < 45000) {
+          await new Promise(requestAnimationFrame);
+          if (!S.anim && S.fold === 1 && S.follow.length) seen.add(S.dest);
+        }
+        return [...seen];
+      });
+      assert.deepEqual(landed, [0, 1, 2, 3]);
+      check("the fairest place lands on every map");
     })(),
     (async () => {
       const p = await open({ ...wide, reducedMotion: "no-preference" });

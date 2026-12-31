@@ -1,4 +1,4 @@
-import { PAPERS, REACH, Sheet, describe, miles, mins, motion, place, progress, reached, search, stateWeights, verdict, waveFor, weightsAt } from "./core.js";
+import { PAPERS, REACH, Sheet, describe, miles, mins, motion, place, progress, reached, search, stateWeights, turnsBack, verdict, waveFor, weightsAt } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
 import { drawPlate, face, forgetWidths, letter, rehearse, strikeAll } from "./plate.js";
@@ -269,11 +269,11 @@ function go({ dest = S.anim?.to.dest ?? S.dest, fold = S.anim?.to.fold ?? S.fold
     S.colour = S.motion.colour;
     reflect();
     done?.();
-  } else if (was && !was.closing && was.from.dest === dest && was.from.fold === fold) {
+  } else if (turnsBack(was, to)) {
     // A change of mind: the cloth goes back the way it came.
     S.anim = { ...was, from: was.to, to, dir: -was.dir, done };
   } else {
-    S.anim = { from: { dest: S.motion.k, fold: S.fold }, to, ms, done, dir: 1, closing: !!was, motion: { ...S.motion } };
+    S.anim = { from: { dest: S.motion.k, fold: S.fold }, to, ms, done, dir: 1, closing: !!was, whole: !was, motion: { ...S.motion } };
     if (!was) launch(S.anim);
   }
   words();
@@ -491,6 +491,9 @@ $("map").onkeydown = (e) => {
 // ---------- the four finds ----------
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Resolves when the sheet lands, however slowly this device draws; never if the
+// journey is broken off.
+const arrive = (o) => new Promise((done) => go({ ...o, done }));
 async function play(f) {
   stopTour();
   const run = S.tour;
@@ -502,12 +505,13 @@ async function play(f) {
   follow(f.places);
   await wait(calm.matches ? 0 : 900);
   if (S.tour !== run) return;
-  go({ fold: 1 });
+  let landed = arrive({ fold: 1 });
   if (f.kind !== "even" || calm.matches) return;
   for (const k of [1, 2, 3]) {
-    await wait(DUR.travel + 900);
+    await landed;
+    await wait(900);
     if (S.tour !== run) return;
-    go({ dest: k, fold: 1 });
+    landed = arrive({ dest: k, fold: 1 });
   }
 }
 
@@ -688,9 +692,10 @@ async function opening() {
   await ease(900, (t) => { if (!live) return false; S.demo.forEach((d, i) => { d.grow = smooth(Math.min(Math.max(t * 1.35 - i * 0.35, 0), 1)); }); });
   await wait(900);
   if (!live) return;
-  go({ dest: pair.dest, fold: 1 });
+  const landed = arrive({ dest: pair.dest, fold: 1 });
   body.classList.remove("opening");
-  await wait(DUR.fold + 2600);
+  await landed;
+  await wait(2600);
   if (!live) return;
   await ease(500, (t) => { if (!live) return false; S.demo.forEach((d) => { d.grow = 1 - smooth(t); }); });
   if (!live) return;

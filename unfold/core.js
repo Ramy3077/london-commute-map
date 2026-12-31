@@ -117,6 +117,10 @@ export const waveFor = (from, to, k) => {
   return to[0] > from[0] ? WAVES.back : WAVES.fold;
 };
 
+// A change of mind runs a journey backwards, but only one that set out from
+// rest: a journey launched mid-air started from a blend that is nobody's map.
+export const turnsBack = (was, to) => !!was && was.whole && !was.closing && was.from.dest === to.dest && was.from.fold === to.fold;
+
 // `refs` is where the station sits in each state; positions are taken from it,
 // so the station is the still point the cloth moves around.
 export const motion = (o) => ({ clock: 1, even: 0, lag: 0, lead: 0, over: 0, breath: 0, colourTo: o.colour, to: o.from, ...o });

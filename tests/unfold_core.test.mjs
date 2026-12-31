@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PAPERS, REACH, Sheet, blend, cover, describe, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, verdict, waveFor, weightsAt } from "../unfold/core.js";
+import { PAPERS, REACH, Sheet, blend, cover, describe, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, turnsBack, verdict, waveFor, weightsAt } from "../unfold/core.js";
 
 const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
 const sheet = new Sheet(data);
@@ -201,4 +201,14 @@ test("the film's MP4 boxes add up and point at the first frame", async () => {
   assert.deepEqual(top, ["ftyp", "moov", "mdat"]);
   const stco = b.findIndex((_, i) => name(i) === "stco");
   assert.deepEqual([...b.subarray(v.getUint32(stco + 16))], [9, 8, 7, 6, 5]);
+});
+
+test("only a journey that set out from rest can be run backwards", () => {
+  const out = { from: { dest: 0, fold: 1 }, to: { dest: 1, fold: 1 }, whole: true, closing: false };
+  assert.ok(turnsBack(out, { dest: 0, fold: 1 }));
+  // King's Cross to Canary Wharf, launched while still arriving at King's Cross:
+  // it began as a blend, so running it back would end on a jump.
+  assert.ok(!turnsBack({ ...out, from: { dest: 1, fold: 1 }, to: { dest: 2, fold: 1 }, whole: false }, { dest: 1, fold: 1 }));
+  assert.ok(!turnsBack({ ...out, closing: true }, { dest: 0, fold: 1 }));
+  assert.ok(!turnsBack(null, { dest: 0, fold: 1 }));
 });
