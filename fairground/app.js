@@ -225,7 +225,7 @@ function render() {
     p.row.querySelector(".x").setAttribute("aria-label", `Remove ${tag(p)}, from ${nameOf(p.station)}`);
     p.row.classList.toggle("far", !!r && r.now.gap > 0 && r.now.each[i] === r.now.worst);
     const longest = r && r.now.gap > 0 && r.now.each[i] === r.now.worst;
-    p.row.querySelector(".min").innerHTML = r ? `${r.now.each[i]}<small> min</small><em>${longest ? "longest" : span1(r.now.each[i])}</em>` : "";
+    p.row.querySelector(".min").innerHTML = r ? `${r.now.each[i]}<small> min</small><em>${longest ? `longest, ${spanAll(r.now.worst)}` : span1(r.now.each[i])}</em>` : "";
     p.row.querySelector(".bulbs").style.setProperty("--span", span);
     p.row.querySelector(".bulbs").hidden = !r;
   });
@@ -255,16 +255,6 @@ function render() {
     b.setAttribute("aria-pressed", String(S.mode === m));
     b.querySelector("small").textContent = m === "fair" ? `longest ${spanAll(r.fair.worst)} min` : `about ${roughly(r.total.total)} min in all`;
   }
-  $("trade").hidden = false;
-  if (core.good([r.fair, r.total], "fair", n).length === 2) $("trade").textContent = `${nameOf(r.total.station)} does well on both: longest ${spanAll(r.total.worst)}, about ${roughly(r.total.total)} in all.`;
-  else {
-    const saves = r.fair.total - r.total.total, hit = r.total.each.indexOf(r.total.worst), p = S.people[hit];
-    const them = p.name || `${LETTERS[p.crew]}, from ${nameOf(p.station)},`;
-    $("trade").textContent = S.mode === "fair"
-      ? `${nameOf(r.total.station)} would save about ${mins(saves)} between you, but ${them} would travel about ${r.total.worst} instead of ${r.fair.each[hit]}.`
-      : `${nameOf(r.fair.station)} costs about ${mins(saves)} more between you, but the longest journey drops from about ${r.total.worst} to ${r.fair.worst}.`;
-  }
-
   const key = document.activeElement?.closest?.("#otherList") && document.activeElement.dataset.station;
   $("otherList").innerHTML = r.more.map(o => {
     const marks = o.each.map((m, i) => ({ m, crew: S.people[i].crew })).sort((a, b) => a.m - b.m);
@@ -277,7 +267,8 @@ function render() {
     return `<button class="other" data-station="${o.station}" aria-pressed="${o.station === r.place}"><b>${esc(nameOf(o.station))}</b><span>longest ${spanAll(o.worst)}</span><svg viewBox="0 0 330 26" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M4 13H326" stroke="#2b5a52" stroke-width="2"/>${dots.map(([x, c]) => badge(c, LETTERS[c]).replace("<svg ", `<svg x="${((x - over) * 3.3 - 11).toFixed(1)}" y="2" width="22" height="22" `)).join("")}</svg></button>`;
   }).join("");
   if (key) $("otherList").querySelector(`[data-station="${key}"]`)?.focus();
-  $("others").hidden = !r.more.length;
+  // With three or four good places to choose from, more would only be in the way.
+  $("others").hidden = !r.more.length || r.group.length > 2;
 
   const fields = $("nameFields");
   if (fields.dataset.crew !== S.people.map(p => p.crew).join()) {
@@ -534,7 +525,8 @@ function about() {
 <p>Then random groups of two to eight chose between those places. This is how often each way of choosing found the fairest by TfL's own times, how often it came within ${core.CLOSE} minutes, and how many minutes it added to the longest journey on average.</p>
 <table><thead><tr><th scope="col">Way of choosing</th><th scope="col">Fairest</th><th scope="col">Within ${core.CLOSE}</th><th scope="col">Added</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>
 <p>Bigger groups are harder: ${small.rules["Fair Ground"].near}% within ${core.CLOSE} minutes for two or three people, ${big.rules["Fair Ground"].near}% for four or more. The good places listed included the real fairest ${all.group.held}% of the time.</p>
-<p>The page itself chooses from all ${net.stations.length} stations. That is harder than choosing from ${test.places}, and couldn't be tested, so expect it to find the very fairest less often than this.</p>
+<p><b>This page chooses from all ${test.wide.stations} stations, not ${test.places}, which is harder.</b> There it probably finds the very fairest roughly ${Math.round(test.wide.same / 5) * 5}% of the time and adds about ${Math.round(test.wide.extra)} minutes. That is an estimate from the test's errors, not a measurement.</p>
+<p>Five averages on the same rail map pick as well as this model does. Its detail is only there for closer times: out by ${test.minutes.ours.mean} minutes, against ${test.minutes.five.mean}.</p>
 <p>The longest journey usually ran ${big.usual} minutes over the estimate in groups of four or more, so its range leans late. Checked on other stations, that range held ${big.lateHolds}% of the time.</p>
 <p><b>Evenings and weekends aren't covered.</b> There is no data here on them or on last trains, and the best place may change.</p>
 <p><b>Fairest</b> means the shortest longest journey, then the least total. <b>Least total</b> adds everyone's minutes together. Suggestions are at least ${core.APART_KM} km apart. Brighter lamps on the map are better places by whichever you've picked. A journey runs from the street at one station to the street at the other.</p>`;

@@ -189,7 +189,13 @@ test("what the page says about its accuracy is what the test found", () => {
   assert.ok(judged.homes >= 20 && judged.minutes.ours.n >= 400 && judged.places === 24);
   assert.ok(judged.minutes.ours.mean < judged.minutes.line.mean && judged.inside >= 80);
   // The page's table claims a win. If a new build loses to a simple rule, the page has to change.
-  for (const [k, v] of Object.entries(judged.verdict)) assert.equal(v, "better", k);
+  const { "Same rail map, five averages": five, ...simple } = judged.verdict;
+  assert.ok(Object.keys(simple).length >= 5);
+  for (const [k, v] of Object.entries(simple)) assert.equal(v, "better", k);
+  // It also says the detailed fit chooses no better than five averages, but times better.
+  assert.equal(five, "no clear difference");
+  assert.ok(judged.minutes.ours.mean < judged.minutes.five.mean && judged.inside > judged.fiveInside);
+  assert.ok(judged.wide.same < judged.groups.at(-1).rules["Fair Ground"].same);
   judged.groups.forEach(g => assert.ok(g.late[0] <= g.usual && g.usual <= g.late[1]));
 });
 

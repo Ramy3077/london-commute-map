@@ -6,6 +6,7 @@
 // --write stores the result in data/fairground.json, for the page to print.
 import { readFileSync, writeFileSync } from "node:fs";
 import { buildGraph, travel, rank, good, km, CLOSE } from "../fairground/core.js";
+import { plain } from "./plain.mjs";
 import { load, readBase } from "./stations.mjs";
 import { RAW, readRaw } from "./raw.mjs";
 
@@ -35,13 +36,15 @@ console.log(`${homes.length} of ${plan.homes.length} homes have a time to all ${
 if (homes.length < 12) { console.log("Too few to judge."); process.exit(1); }
 
 const real = homes.map(h => places.map(p => truth.get(`${h}>${p}`)));
+const fiveNet = plain(net, net.about.five), fiveGraph = buildGraph(fiveNet);
+const five = homes.map(h => { const t = travel(fiveGraph, idx.get(h)).minutes; return places.map(p => t[idx.get(p)]); });
 const model = homes.map(h => places.map(p => ours(h, p))), flat = homes.map(h => places.map(p => straight(h, p)));
 const away = homes.map(h => places.map(p => km(pos.get(h), pos.get(p))));
 
 const spread = es => { const a = es.map(Math.abs); return { n: a.length, mean: +mean(a).toFixed(1), ninety: +quant(a, 0.9).toFixed(1) }; };
 const over = (guess, keep) => spread(real.flatMap((r, i) => r.flatMap((m, j) => (keep(j) ? [guess[i][j] - m] : []))));
 const pairs = raw.filter(r => r.set === "pairs" && r.min !== null && ours(r.from, r.to) !== null);
-const minutes = { ours: over(model, () => true), oursHidden: over(model, j => j >= plan.places.length), line: over(flat, () => true),
+const minutes = { ours: over(model, () => true), oursHidden: over(model, j => j >= plan.places.length), line: over(flat, () => true), five: over(five, () => true),
   pairs: spread(pairs.map(r => ours(r.from, r.to) - r.min)), pairsLine: spread(pairs.map(r => straight(r.from, r.to) - r.min)) };
 console.log("minutes out", minutes);
 
@@ -51,7 +54,7 @@ const everyone = homes.map((_, i) => i), SIZES = [["2 to 3", 2, 3], ["4 to 8", 4
 const pc = x => Math.round(100 * x), r1 = x => +x.toFixed(1), unit = { same: pc, near: pc, extra: r1 };
 
 function contest(offer) {
-  const cut = rows => rows.map(r => offer.map(j => r[j])), real_ = cut(real), model_ = cut(model), flat_ = cut(flat), away_ = cut(away);
+  const cut = rows => rows.map(r => offer.map(j => r[j])), real_ = cut(real), model_ = cut(model), flat_ = cut(flat), five_ = cut(five), away_ = cut(away);
   const worst = (who, j) => Math.max(...who.map(i => real_[i][j])), pickBy = guess => who => rank(who.map(i => guess[i]))[0].station;
   const middle = who => { const lat = mean(who.map(i => pos.get(homes[i]).lat)), lng = mean(who.map(i => pos.get(homes[i]).lng));
     return offer.map((p, j) => [km(pos.get(places[p]), { lat, lng }), j]).sort((a, b) => a[0] - b[0])[0][1]; };
@@ -59,8 +62,8 @@ function contest(offer) {
   // a harder rival than anyone could use in practice.
   const sample = Array.from({ length: 4000 }, () => draw(2 + random(7), everyone));
   const fixed = offer.map((_, j) => [mean(sample.map(w => worst(w, j))), j]).sort((a, b) => a[0] - b[0])[0][1], street = offer.indexOf(places.indexOf("Liverpool Street"));
-  const rules = { "Fair Ground": pickBy(model_), "Straight line, fitted": pickBy(flat_), "Nearest for the furthest person": pickBy(away_), "Nearest to the middle": middle,
-    "Always Liverpool Street": () => street, [`Always ${places[offer[fixed]]}`]: () => fixed }, names = Object.keys(rules);
+  const rules = { "Fair Ground": pickBy(model_), "Same rail map, five averages": pickBy(five_), "Straight line, fitted": pickBy(flat_), "Nearest for the furthest person": pickBy(away_), "Nearest to the middle": middle,
+    ...(street < 0 ? {} : { "Always Liverpool Street": () => street }), [`Always ${places[offer[fixed]]}`]: () => fixed }, names = Object.keys(rules);
   const judge = (from, groups) => SIZES.map(([, lo, hi]) => {
     const got = Object.fromEntries(names.map(k => [k, { same: 0, near: 0, extra: 0 }])), late = [];
     let group = 0, held = 0, size = 0;
@@ -102,9 +105,31 @@ function draw(size, from) { const s = new Set(); while (s.size < size) s.add(ran
 const main = contest(places.map((_, j) => j));
 console.log("\n===== The question the first version lost: only the four stations it had real times to =====");
 const four = contest(["Liverpool Street", "King's Cross St Pancras", "Canary Wharf", "Paddington"].map(p => places.indexOf(p)));
+console.log("\n===== Only the eight places it never learned a journey to =====");
+const eight = contest(places.map((_, j) => j).slice(plan.places.length));
+
+// The page chooses between every station, which nothing here can score. So, an
+// estimate: suppose TfL's times differ from the model's as they did in the test.
+// Each station borrows the errors of one of the 24 places, the same one for
+// everyone in the group; then see how the page's pick would do.
+function everywhere(groups) {
+  const all_ = homes.map(h => trips.get(idx.get(h)).minutes), n = net.stations.length;
+  const err = real.map((r, i) => r.map((m, j) => m - model[i][j]));
+  let same = 0, near = 0, extra = 0;
+  for (let g = 0; g < groups; g++) {
+    const who = draw(2 + random(7), everyone), col = Array.from({ length: n }, () => random(places.length));
+    const true_ = who.map(i => all_[i].map((m, s) => (m ? Math.max(1, m + err[i][col[s]]) : 0)));
+    const at = s => Math.max(...true_.map(r => r[s])), pick = rank(who.map(i => all_[i]))[0].station;
+    let best = Infinity; for (let s = 0; s < n; s++) best = Math.min(best, at(s));
+    const x = at(pick) - best; extra += x / groups; if (!x) same += 1 / groups; if (x <= CLOSE) near += 1 / groups;
+  }
+  return { stations: n, same: pc(same), near: pc(near), extra: r1(extra) };
+}
+const wide = everywhere(3000);
+console.log("\nestimate for choosing from every station:", wide);
 const minutesInside = pc(mean(real.flatMap((r, i) => r.map((m, j) => +(Math.abs(model[i][j] - m) <= net.about.apart.give)))));
 console.log(`\nsingle journeys within ${net.about.apart.give} minutes: ${minutesInside}%`);
 if (process.argv.includes("--write")) {
-  net.about.test = { homes: homes.length, places: places.length, hidden: plan.hidden.length, minutes, inside: minutesInside, ...main, four };
+  net.about.test = { homes: homes.length, places: places.length, hidden: plan.hidden.length, minutes, inside: minutesInside, fiveInside: pc(mean(real.flatMap((r, i) => r.map((m, j) => +(Math.abs(five[i][j] - m) <= net.about.apart.give))))), ...main, four, eight, wide };
   writeFileSync(FILE, JSON.stringify(net)); console.log("stored in", String(FILE));
 }

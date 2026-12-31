@@ -54,7 +54,7 @@ Pick **Living together**, choose a destination for each of two or three people, 
 `fairground.html` takes the stations two to eight friends are coming from and finds where to meet. Everyone's light runs out along the lines at once, and the first station all of it reaches is the fairest place. Drag anyone to another station and the answer follows.
 
 - **Fairest** is the shortest longest journey, then the least total. **Least total** adds everyone's minutes.
-- **Good places** are shown as equals. Up to four, at least 1.2 km apart, come within three minutes of the best, because the estimates can't separate anything closer. **Next best** lists up to three more.
+- **Good places** are shown as equals. Up to four, at least 1.2 km apart, come within three minutes of the best, because the estimates can't separate anything closer. When only one or two do, **Next best** lists up to three more.
 - **The link** holds stations, for example `#at=brixton,stratford&by=total`. Names are added only if you type them in for sharing, and never appear in the address bar.
 - **People** differ by letter and shape as well as colour. The eight colours were chosen by search to stay apart under three kinds of colour blindness, and a test holds that.
 
@@ -75,7 +75,21 @@ Yes. Random groups chose between 24 places, and TfL's own times decided who was 
 | 2 to 3 people | 58% | 82% | 1.6 min |
 | 4 to 8 people | 41% | 73% | 2.4 min |
 
-A fitted straight line picks the same places as "nearest to whoever is furthest away". The first version, which had real times to only four stations, lost to always answering Liverpool Street. On that same four-way choice this one picks the fairest 74% of the time against 63%, and adds 0.7 minutes against 1.6. For groups of four or more that lead (70% against 63%) could still be chance.
+A fitted straight line picks the same places as "nearest to whoever is furthest away". The first version, which had real times to only four stations, lost to always answering Liverpool Street. On that same four-way choice, this one picks the fairest 74% of the time against 63%, and adds 0.7 minutes against 1.6. For groups of four or more that lead (70% against 63%) could still be chance.
+
+### Is the detailed model worth having?
+
+For the times, yes. For the choice, no. A plain version uses the same rail map and trains with five averages for all of London: minutes a stop, a kilometre, a change, a kilometre on foot, and to set out.
+
+| Same test, groups of 2 to 8 | Fitted in detail | Five averages |
+|---|---|---|
+| Picks the fairest | 47% | 53% |
+| Within 3 minutes of it | 75% | 78% |
+| Added, on average | 2.2 min | 1.7 min |
+| Average error of one journey | **3.1 min** | 3.7 min |
+| One journey within 5 minutes | **83%** | 76% |
+
+The differences in the first three rows could be chance, so the rail map is what beats the simple rules. The page prints everyone's minutes, though, and the detailed fit gets those closer. It was also closer on the learning journeys, a quarter set aside at a time: 3.0 minutes against 3.9. That is why it stays.
 
 ### Where its times come from
 
@@ -93,11 +107,16 @@ They are **estimates** for a weekday arrival at 09:00. There is no data here on 
 
 - **The longest journey runs over.** The best-looking place is partly a lucky guess, so the real longest journey was usually 4 minutes over the estimate in groups of four or more. The page shows a range that leans late, set from the test: up to 9 minutes over. Set on half the homes and checked on the other half, such ranges held 70 to 81% of the time, not the 80% aimed for in every case.
 - **Three test homes couldn't be scored.** Hayes, Isleworth and New Barnet have no trains in the learning journeys, so the page leaves them out, along with St Helier and St Johns.
-- **The test offered 24 places; the page offers all 476 stations.** There are no TfL times to score that wider choice, and it is harder, so expect the page to find the very fairest station less often than 47%.
+- **The test offered 24 places; the page offers all 476 stations.** There are no TfL times to score that wider choice, and it is harder. Giving every station errors like the test's, the page would find the very fairest 32% of the time, come within three minutes 64% of the time, and add 2.9 minutes. That is an estimate, not a measurement.
+- **On the eight places it never learned a journey to, the lead isn't proven.** For 2 to 8 people it picks the fairest 44% of the time, against 39% for the place nearest the middle, and adds 2.5 minutes against 4.5.
 - With 23 homes the ranges are wide. They cover a different choice of homes, not a different choice of places.
 - It suggests stations, not venues.
 
-To rebuild: `npm install --no-save tfl-ts@2.19.0 uk-railway-stations@1.13.0`, then `node scripts/build_network.mjs` and `node scripts/compare_rules.mjs --write`. Each takes under half a minute. `tests/fairground_browser.cjs` drives the page with Playwright and is not part of CI.
+### Evenings and Saturdays
+
+`python3 scripts/fetch_tfl_times.py --out-of-hours` asks for 1,750 journeys arriving at 19:30 on a Friday and 14:00 on a Saturday, into files of its own in `data/raw/`. It picks the days with the fewest planned closures, takes about 45 minutes and carries on where it stopped. The test was chosen before any of it was fetched (`scripts/make_out_of_hours_plan.mjs`): 23 homes to 16 places on each day. The learning half asks morning journeys again, so the time of day is the only thing that changes. The page doesn't use any of this yet.
+
+To rebuild: `npm install --no-save tfl-ts@2.19.0 uk-railway-stations@1.13.0`, then `node scripts/build_network.mjs` and `node scripts/compare_rules.mjs --write`. Each takes about a minute. `tests/fairground_browser.cjs` drives the page with Playwright and is not part of CI.
 
 ## Files
 
