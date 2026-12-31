@@ -128,27 +128,6 @@ const out = process.argv[2];
       assert.match(p.url(), /paper=night/);
       assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).backgroundColor && document.documentElement.dataset.paper), "night");
       check("night paper by keyboard, kept in the link");
-      if (process.env.FILM) { // slow without a graphics chip
-        const film = await p.evaluate(async () => { const b = await window.unfold.clip(() => {}); return [b.type, b.size]; });
-        assert.match(film[0], /^video\//);
-        assert.ok(film[1] > 500000);
-        check(`film ${film}`);
-        // Sharing refused, then merely cancelled.
-        await p.evaluate(() => {
-          navigator.canShare = () => true;
-          navigator.share = () => Promise.reject(new DOMException("no", window.why));
-          window.why = "NotAllowedError";
-        });
-        await p.click("#clip");
-        await p.waitForFunction(() => /^Ready/.test(document.getElementById("clip-note").textContent), null, { timeout: 90000 });
-        await p.evaluate(() => { window.why = "AbortError"; });
-        await p.click("#film-share");
-        assert.match(await p.textContent("#clip-note"), /^Ready/);
-        await p.evaluate(() => { window.why = "NotAllowedError"; });
-        await p.click("#film-share");
-        await p.waitForFunction(() => /Save the film instead/.test(document.getElementById("clip-note").textContent), null, { timeout: 5000 });
-        check("a failed share says so, a cancelled one does not");
-      }
     })(),
     (async () => {
       const ctx = await browser.newContext(wide);
@@ -170,5 +149,27 @@ const out = process.argv[2];
       if (out) await p.screenshot({ path: `${out}/no-webgl.png` });
     })(),
   ]);
+  if (process.env.FILM) { // slow without a graphics chip, so on its own
+    const p = await open(wide, "#from=paddington");
+    const film = await p.evaluate(async () => { const b = await window.unfold.clip(() => {}); return [b.type, b.size]; });
+    assert.match(film[0], /^video\//);
+    assert.ok(film[1] > 500000);
+    check(`film ${film}`);
+    // Sharing cancelled, then refused.
+    await p.evaluate(() => {
+      navigator.canShare = () => true;
+      navigator.share = () => Promise.reject(new DOMException("no", window.why));
+      window.why = "NotAllowedError";
+    });
+    await p.click("#clip");
+    await p.waitForFunction(() => /^Ready/.test(document.getElementById("clip-note").textContent), null, { timeout: 90000 });
+    await p.evaluate(() => { window.why = "AbortError"; });
+    await p.click("#film-share");
+    assert.match(await p.textContent("#clip-note"), /^Ready/);
+    await p.evaluate(() => { window.why = "NotAllowedError"; });
+    await p.click("#film-share");
+    await p.waitForFunction(() => /Save the film instead/.test(document.getElementById("clip-note").textContent), null, { timeout: 5000 });
+    check("a failed share says so, a cancelled one does not");
+  }
   await browser.close();
 })().catch((e) => { console.error("FAILED", e); process.exit(1); });
