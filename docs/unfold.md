@@ -1,6 +1,6 @@
 # London in minutes: how it works and what was decided
 
-`unfold.html` draws one sheet of London in five states: the ordinary map, and one time map per destination. Every line, station and name knows its position in all five, and a frame is five weights that add up to one.
+`unfold.html` draws one sheet of London in five states: the ordinary map, and one time map per destination. Every line, station and name knows its position in all five, and a frame is five weights that add up to one. While it moves, those weights differ from point to point, so the pull travels.
 
 | File | Job |
 | --- | --- |
@@ -8,7 +8,8 @@
 | `build_unfold.py` | Reads `data/`, fetches the geometry, writes `data/unfold-*.json` |
 | `unfold/core.js` | Spline, choreography, ink, label placement, search. No DOM |
 | `unfold/scene.js`, `gl.js`, `plate.js` | Geometry, the WebGL picture, lettering and poster |
-| `unfold/app.js` | State, controls, finds |
+| `unfold/print.js`, `clip.js` | The poster and the film, both made on the device |
+| `unfold/app.js` | State, controls, opening, finds |
 
 ## The warp
 
@@ -29,6 +30,21 @@
 
 **No data.** Unsampled ground inside the sheet is ruled thin and pale, with times carried across from its edges. Nothing is drawn beyond the sheet. About 1% of the sheet, at its corners, lies outside the sampled hexagons.
 
+## The movement
+
+- **A wave.** The pull starts at the station and reaches a place later the farther out it will be drawn. Each point is drawn back, pulled, carried up to 2% too far and swings to rest. At rest the map is exactly the published one; a test checks every district.
+- **How strong it may be was measured.** Between the ordinary map and a time map the rim may lag by 0.7 of a move. Between two time maps a lag of 0.35 already folds the sheet, so those use 0.2 and half the overshoot. A strong wave is also unsafe when another station's map is still in the cloth after an interrupted move. `waveFor` in `core.js` picks the strength and the tests hold the limits.
+- **A change of mind** runs the same move backwards. Any other interruption first closes the wave up, then sets off again.
+- **Names are planned.** Before a move starts, 41 moments of it are rehearsed and each name gets the stretches in which it is clear of the more important ones. Names are drawn once as small pictures, because browsers snap moving text to whole pixels.
+
+## The look
+
+- **Relief is the warp.** Shading comes from how tightly each patch is gathered. It adds no information the ruling does not already carry.
+- **The river** is cut into the cloth as a distance-to-bank field, so its engraved lines stretch with it.
+- **Night** is a second set of inks, not a second set of times. All journeys are still for nine on a Monday. The page follows the device's light or dark setting until told otherwise.
+- **The opening** uses the "twice as far, and there first" find: two lines swap length. Any key, touch or scroll ends it, and it never plays with reduced motion or on a link to a particular map.
+- **The film** is compressed with the browser's own encoder and wrapped by about 60 lines in `clip.js`, so nothing is uploaded and no library is loaded. Without WebCodecs it is recorded in real time.
+
 ## Decisions
 
 - **Relaxing between stations.** Blending straight from King's Cross to Paddington folded an early version of the sheet. The path now relaxes part-way towards geography in the middle, which stays clear. Every pair is tested in both directions, overshoot included.
@@ -39,9 +55,10 @@
 
 ## Limits
 
-- Frame rate was not measured on a real graphics chip. In a container without one, script cost was 1.5 ms a frame at laptop size (median) and 3.1 ms at phone size with the processor slowed four times, against a budget of 16.7 ms. If a device falls behind, the moving map drops resolution until it comes to rest.
+- Frame rate was not measured on a real graphics chip. In a container without one, script cost while unfolding was 0.8 ms a frame at laptop size (median) and 3.7 ms at phone size with the processor slowed four times, against a budget of 16.7 ms. Planning the names costs about 15 ms and 50 ms once, before a move begins. If a device falls behind, the moving map drops resolution until it comes to rest.
+- The film was made in Chromium and in Firefox 162 on Linux, where H.264 High and Main reorder their frames and Baseline is used instead. Firefox's real-time recording works too, but drops frames on a slow device. WebKitGTK, which has no H.264 encoder here, cannot make a film and says so. Safari itself, macOS or iOS, has not been tried.
 - A smooth sheet passing every check on a 100 m grid is strong evidence against folds, not a proof between grid points.
-- Interrupting one journey with another takes a path the fold tests do not cover.
+- Interrupted journeys are tested on the worst cases found in a random scan of 3,240 moments, none of which folded. That is a sample, not every path.
 - National Rail lines other than Thameslink are not drawn, which leaves the south-east looking emptier than it is.
 - Station times are read from the surface, not from a journey query. District names were tidied by hand in `build_unfold.py`.
 - Borough edges date from 2013. Rail alignments are as old as the source file.

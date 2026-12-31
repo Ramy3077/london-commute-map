@@ -7,10 +7,11 @@
 <meta name="description" content="London redrawn so that distance means time. Press a button and the map stretches until every place sits as far from the station as it takes to get there.">
 <meta property="og:title" content="London in minutes">
 <meta property="og:description" content="The map you know, redrawn so that distance means time.">
-<meta name="theme-color" content="#dfe6e1">
+<meta name="theme-color" content="#d9e1dc">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 7h28M2 13c9 0 8 5 14 5s5-5 14-5M2 19c9 0 8 5 14 5s5-5 14-5M2 28h28' fill='none' stroke='%23f23a17' stroke-width='3'/%3E%3C/svg%3E">
 <link rel="preload" href="unfold/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="unfold/unfold.css">
+<script>document.documentElement.dataset.paper = /[#&]paper=(day|night)/.exec(location.hash)?.[1] ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day");</script>
 </head>
 <body>
 <main>
@@ -22,7 +23,7 @@
     <p class="vh" id="maphelp">Arrow keys step to the next place in that direction. Enter redraws the map. Escape lets go of a place. Every time shown here is also in the table further down the page.</p>
 
     <header class="head">
-      <h1 id="title"><span>London in</span> <span class="unit"><span id="unit">miles</span></span></h1>
+      <h1 id="title"><span>London in</span> <span class="unit"><span id="unit" class="vh">miles</span><span class="turn" aria-hidden="true">mi<span><i>les</i><i>nutes</i></span></span></span></h1>
       <p class="lede" id="lede"></p>
       <div class="reading" id="reading" role="status" aria-live="polite"></div>
     </header>
@@ -33,6 +34,10 @@
         <input id="fold" type="range" min="0" max="100" value="0" step="1" aria-label="How far the map is redrawn, from miles to minutes">
         <span>Minutes</span></label>
       <fieldset class="dests" id="dests"><legend>Measured from</legend></fieldset>
+      <fieldset class="papers" id="papers"><legend class="vh">Paper</legend>
+        <label><input type="radio" name="paper" value="day" checked><span>Day</span></label>
+        <label><input type="radio" name="paper" value="night"><span>Night</span></label>
+      </fieldset>
       <div class="find">
         <label for="q">Follow a place, or tap it on the map</label>
         <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Peckham, N16, Oval" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
@@ -61,9 +66,18 @@
   </section>
 
   <section class="print" aria-labelledby="print-h">
-    <h2 id="print-h">Take a print</h2>
-    <p>An A3 poster of the map as it stands above: this station, this much unfolded, any place you are following.</p>
-    <p><button class="go" id="poster" type="button">Save the poster</button> <span id="poster-note" role="status"></span></p>
+    <div class="wall"><canvas id="proof" width="1000" height="1414" role="img" aria-label="The poster as it will print"></canvas></div>
+    <div class="take">
+      <h2 id="print-h">Take it with you</h2>
+      <p>The poster is A3 and follows the map above: this station, this paper, any place you are following. The film is ten seconds of the sheet being pulled and let go, and loops without a join.</p>
+      <p><button class="go" id="poster" type="button">Save the poster</button> <span id="poster-note" role="status"></span></p>
+      <p><button class="go second" id="clip" type="button">Make the film</button> <span id="clip-note" role="status"></span></p>
+      <div id="film" hidden>
+        <video autoplay muted loop playsinline controls aria-label="London being pulled from miles into minutes and back"></video>
+        <p><button class="go" id="film-save" type="button">Save the film</button> <button class="go second" id="film-share" type="button" hidden>Share</button></p>
+      </div>
+      <p class="small">Both are made on this device. Nothing is sent anywhere.</p>
+    </div>
   </section>
 
   <section class="table" aria-labelledby="table-h">

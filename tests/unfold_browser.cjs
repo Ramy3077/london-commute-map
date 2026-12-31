@@ -83,6 +83,51 @@ const out = process.argv[2];
       await p.waitForFunction(() => !window.unfold.S.anim, null, { timeout: 20000 });
       assert.deepEqual(await p.evaluate(() => window.unfold.S.weights), [0, 0, 1, 0, 0]);
       check("interrupted journeys settle");
+      // There, onward, and back again, each in mid-air: the last frame before
+      // rest must already look like rest.
+      const jump = await p.evaluate(async () => {
+        const { S, go } = window.unfold, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        go({ dest: 0, fold: 1, ms: 0 });
+        go({ dest: 1 }); await wait(1200);
+        go({ dest: 2 }); await wait(1300);
+        go({ dest: 1 });
+        let before = S.colour;
+        while (S.anim) { before = S.colour; await new Promise(requestAnimationFrame); }
+        return Math.max(...S.colour.map((c, i) => Math.abs(c - before[i])));
+      });
+      assert.ok(jump < 0.2, `colour jumps by ${jump}`);
+      check("there, onward and back again lands without a jump");
+      // The fairest place visits four maps. Each must land before the next leaves.
+      const landed = await p.evaluate(async () => {
+        const { S } = window.unfold, seen = new Set(), t0 = performance.now();
+        document.querySelectorAll("#finds button")[3].click();
+        while (seen.size < 4 && performance.now() - t0 < 45000) {
+          await new Promise(requestAnimationFrame);
+          if (!S.anim && S.fold === 1 && S.follow.length) seen.add(S.dest);
+        }
+        return [...seen];
+      });
+      assert.deepEqual(landed, [0, 1, 2, 3]);
+      check("the fairest place lands on every map");
+    })(),
+    (async () => {
+      const p = await open({ ...wide, reducedMotion: "no-preference" });
+      assert.equal(await p.evaluate(() => location.hash), "");
+      await p.waitForFunction(() => window.unfold.S.demo.length === 2 && window.unfold.S.fold === 1, null, { timeout: 40000 });
+      await p.waitForFunction(() => window.unfold.S.demo.length === 0 && location.hash, null, { timeout: 40000 });
+      assert.match(p.url(), /from=liverpool-street&in=minutes/);
+      check("the opening plays and hands over");
+    })(),
+    (async () => {
+      const p = await open({ ...wide, reducedMotion: "no-preference" });
+      await p.keyboard.press("Tab");
+      assert.deepEqual(await p.evaluate(() => [window.unfold.S.inked, window.unfold.S.demo.length, document.body.className]), [2, 0, ""]);
+      check("any key ends the opening at once");
+      await p.focus('#papers input[value="day"]');
+      await p.keyboard.press("ArrowRight");
+      assert.match(p.url(), /paper=night/);
+      assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).backgroundColor && document.documentElement.dataset.paper), "night");
+      check("night paper by keyboard, kept in the link");
     })(),
     (async () => {
       const ctx = await browser.newContext(wide);
@@ -104,5 +149,27 @@ const out = process.argv[2];
       if (out) await p.screenshot({ path: `${out}/no-webgl.png` });
     })(),
   ]);
+  if (process.env.FILM) { // slow without a graphics chip, so on its own
+    const p = await open(wide, "#from=paddington");
+    const film = await p.evaluate(async () => { const b = await window.unfold.clip(() => {}); return [b.type, b.size]; });
+    assert.match(film[0], /^video\//);
+    assert.ok(film[1] > 500000);
+    check(`film ${film}`);
+    // Sharing cancelled, then refused.
+    await p.evaluate(() => {
+      navigator.canShare = () => true;
+      navigator.share = () => Promise.reject(new DOMException("no", window.why));
+      window.why = "NotAllowedError";
+    });
+    await p.click("#clip");
+    await p.waitForFunction(() => /^Ready/.test(document.getElementById("clip-note").textContent), null, { timeout: 90000 });
+    await p.evaluate(() => { window.why = "AbortError"; });
+    await p.click("#film-share");
+    assert.match(await p.textContent("#clip-note"), /^Ready/);
+    await p.evaluate(() => { window.why = "NotAllowedError"; });
+    await p.click("#film-share");
+    await p.waitForFunction(() => /Save the film instead/.test(document.getElementById("clip-note").textContent), null, { timeout: 5000 });
+    check("a failed share says so, a cancelled one does not");
+  }
   await browser.close();
 })().catch((e) => { console.error("FAILED", e); process.exit(1); });

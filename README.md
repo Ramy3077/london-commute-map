@@ -57,7 +57,7 @@ There is no server. The page is `index.html` plus pre-built JSON in `data/`: `ba
 
 ![London redrawn so that distance from Canary Wharf is journey time](docs/unfold.png)
 
-Half of all districts are drawn within about a minute of their TfL time and nine in ten within about three, without the sheet ever folding over itself. `uv run build_unfold.py` rebuilds its data from the files already in `data/` (about ten seconds, no key). How it works, what was decided and what it cannot do: [docs/unfold.md](docs/unfold.md).
+Half of all districts are drawn within about a minute of their TfL time and nine in ten within about three, without the sheet ever folding over itself. It comes on day and night paper, and the page makes an A3 poster and a ten-second looping film on your own device. `uv run build_unfold.py` rebuilds its data from the files already in `data/` (about ten seconds, no key). How it works, what was decided and what it cannot do: [docs/unfold.md](docs/unfold.md).
 
 ## How the pipeline works
 
