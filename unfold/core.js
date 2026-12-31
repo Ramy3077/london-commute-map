@@ -248,8 +248,8 @@ export const mins = (v) => {
 // marker lands, which for a district round the station can be much closer in.
 export function verdict(t, drawn, spot) {
   const off = drawn - t;
-  const say = Math.abs(off) < 1.5 ? "Drawn within about a minute of that." : `Drawn ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
-  return Math.abs(spot - drawn) < 1.5 ? say : `${say} Its middle, marked here, sits at ${mins(spot)}.`;
+  const say = Math.abs(off) < 1.5 ? "The map draws it true to about a minute." : `The map draws it ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
+  return Math.abs(spot - drawn) < 1.5 ? say : `${say} The dot is the district’s centre, at ${mins(spot)}.`;
 }
 
 // The comparison that says most about one place: a district farther out that
@@ -257,6 +257,9 @@ export function verdict(t, drawn, spot) {
 // place's distance and time. Three minutes is the least that counts, because
 // that is roughly how well the surface knows a time; one-sample districts are
 // left out; and the sheet must draw the pair the way the words tell it.
+// The opening's own pair. The find with the largest ratio rests on two samples
+// near Pimlico; these districts have five and eleven.
+export const OPENING = { dest: 0, places: ["E12", "SE15"] };
 export const MARGIN = 3;
 export function duel(p, all, { km, t, drawn }) {
   const d = km(p), mine = Math.round(t(p));
@@ -312,13 +315,18 @@ export function normalise(s) {
 }
 
 // Rank search hits: whole-name start, then word start, then anywhere.
-// A full postcode falls back to its sector ("N8 7"), then its district ("SW9").
+// A postcode with its second half begun ("SW9 1", "N87AB") means that district
+// and no other: its sector if we have it, then the district, then its other
+// sectors. "SE2 9AB" is never SE21, and "SE1 9" is never SE19.
 export function search(index, query, limit = 7) {
-  const found = match(index, query, limit), code = /^([a-z]{1,2}\d[a-z\d]?)(?: (\d)[a-z]{0,2}|(\d)[a-z]{2})$/.exec(normalise(query));
-  if (found.length || !code) return found;
-  const exact = (c) => index.filter((it) => it.code && normalise(it.code) === c);
-  const sector = exact(`${code[1]} ${code[2] ?? code[3]}`), whole = sector.length ? sector : exact(code[1]);
-  return (whole.length ? whole : match(index, code[1], limit)).slice(0, limit);
+  const code = /^([a-z]{1,2}\d[a-z\d]?)(?: (\d)[a-z]{0,2}|(\d)[a-z]{2})$/.exec(normalise(query));
+  if (!code) return match(index, query, limit);
+  const like = (test) => index.filter((it) => it.code && test(normalise(it.code)));
+  for (const test of [(c) => c === `${code[1]} ${code[2] ?? code[3]}`, (c) => c === code[1], (c) => c.startsWith(`${code[1]} `)]) {
+    const found = like(test);
+    if (found.length) return found.slice(0, limit);
+  }
+  return [];
 }
 function match(index, query, limit) {
   const q = normalise(query);

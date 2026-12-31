@@ -31,6 +31,9 @@ function fit(x, text, width, weight, stretch, track) {
   return (100 * width) / w;
 }
 
+const credit = (x, left, first, P) => [first, "Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019."]
+  .forEach((t, i) => write(x, t, left, 657 + i * 10, face(8, 400, "normal"), P.ink));
+
 // "miles" and "minutes" begin alike, so only the ending turns over.
 function title(x, left, base, px, turn, P) {
   const track = -0.03 * px, font = face(px, 800, "condensed");
@@ -97,14 +100,14 @@ export function sharing({ data, S, print, windowOn, rest, short, minuteish, labe
     write(x, `Measured from ${short(k)}`, m, y, face(23, 800, "semi-condensed"), P.ink);
     const part = S.fold > 0.01 && S.fold < 0.99;
     const say = part
-      ? [`Caught ${Math.round(S.fold * 100)}% of the way from miles to minutes. The ink is the`, "journey: red ground is a short one, for nine on a Monday, and", "green a long one."]
+      ? [`Caught ${Math.round(S.fold * 100)}% of the way from miles to minutes. The ink is the`, "journey, by TfL’s planner: red ground is a short one and green", "a long one."]
       : minutes
-      ? ["Every place sits as far from the station as the journey in takes,", "door to station, by nine on a Monday. Railways and river are pulled", `to fit. Half of all districts are drawn within ${minuteish(e.median)} of their time.`]
-      : ["The map as it is on the ground. The ink is the journey:", "red ground is a short one, for nine on a Monday, and green a long one,", "whatever the distance."];
+      ? ["Every place sits as far from the station as the journey in takes,", "door to station, by TfL’s planner. Railways and river are pulled", `to fit. Half of all districts are drawn within ${minuteish(e.median)} of their time.`]
+      : ["The map as it is on the ground. The ink is the journey:", "by TfL’s planner, red ground is a short one and green a long one,", "whatever the distance."];
     say.forEach((t, i) => write(x, t, W - m - 470, y - 5 + i * 22, body, P.ink));
-    [`Powered by TfL Open Data, ${asOf}. Contains OS data © Crown copyright and database rights. River and borough edges: Office for National Statistics, Open Government Licence v3.0.`,
-      "Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien. National Rail lines other than Thameslink are not drawn."]
-      .forEach((t, i) => write(x, t, m, H - 58 + i * 14, face(9.6, 400, "normal"), P.ink));
+    [`Powered by TfL Open Data, ${asOf}. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019.`,
+      "River and borough edges: Office for National Statistics, Open Government Licence v3.0. Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien.", "National Rail lines other than Thameslink are not drawn."]
+      .forEach((t, i) => write(x, t, m, H - 64 + i * 14, face(9.6, 400, "normal"), P.ink));
     return c;
   }
 
@@ -140,8 +143,8 @@ export function sharing({ data, S, print, windowOn, rest, short, minuteish, labe
     letter(x, { ...f, labels: fresh(), settle: true, style: { ...f.style, type: 12.5 } });
     x.restore();
     write(x, "London in minutes", m, 630, face(20, 800, "condensed"), P.ink);
-    write(x, `Distance here is journey time to ${short(k)}, by nine on a Monday`, m, 646, face(12.5, 600, "semi-condensed"), P.ink);
-    write(x, `Powered by TfL Open Data, ${asOf}. © OpenStreetMap contributors. OS data © Crown copyright.`, m, 661, face(8.5, 400, "normal"), P.ink);
+    write(x, `Distance here is journey time to ${short(k)}, by TfL’s journey planner`, m, 646, face(12.5, 600, "semi-condensed"), P.ink);
+    credit(x, m, `Powered by TfL Open Data, ${asOf}. © OpenStreetMap contributors.`, P);
     return c;
   }
 
@@ -169,8 +172,8 @@ export function sharing({ data, S, print, windowOn, rest, short, minuteish, labe
       const style = { ...f.style, type: 12.5 };
       letter(x, { ...f, style, labels: names, goal: goal && goalAt(goal, q.clock), glide, sprites: z, moving: !!goal, settle: i === 0, dt: 1000 / FPS });
       title(x, m - px * 0.04, 622, px, Math.min(Math.max((f.fold - 0.3) / 0.4, 0), 1), P);
-      write(x, `Measured from ${short(k)}, door to station, by nine on a Monday`, m, 645, face(14, 600, "semi-condensed"), P.ink);
-      write(x, "TfL Open Data. © OpenStreetMap contributors. OS data © Crown copyright.", m, 661, face(8.5, 400, "normal"), P.ink);
+      write(x, `Measured from ${short(k)}, door to station, by TfL’s journey planner`, m, 645, face(14, 600, "semi-condensed"), P.ink);
+      credit(x, m, "Powered by TfL Open Data. © OpenStreetMap contributors.", P);
     };
     return film({ canvas: c, frames: clipFrames, fps: FPS, draw, tell });
   }

@@ -402,7 +402,7 @@ footer p { max-width: 90ch; }
     <form class="controls" id="controls">
       <div class="find">
         <label for="q">Where do you live?</label>
-        <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Peckham, N16, Oval" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list" aria-describedby="taphint">
+        <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Brixton, N16, Oval" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list" aria-describedby="taphint">
         <ul id="hits" role="listbox" aria-label="Places" hidden></ul>
         <small id="taphint">Or tap anywhere on the map.</small>
       </div>
@@ -433,7 +433,7 @@ footer p { max-width: 90ch; }
         <dl>
           <dt>Counted</dt><dd>The walk to the first stop, every train, bus or river boat, the changes and the waits between them, and the walk to the station named on the map.</dd>
           <dt>Not counted</dt><dd>Delays, crowding, strikes, fares, any spare time before nine, or the walk from that station to your desk.</dd>
-          <dt>When</dt><dd>TfL journeys planned to arrive by 9:00 on a Monday, from data built on <span class="as-of"></span>. Timetables change, so check TfL before you travel.</dd>
+          <dt>When</dt><dd>TfL’s planner was asked for journeys arriving by 9:00 on a Monday, and the data was built on <span class="as-of"></span>. The times of day it answered with were not kept. Night buses turn up among the routes in 11 of the 580 district times, so a few may not be morning journeys. Timetables change too: check TfL before you travel.</dd>
         </dl>
         <p>There are only four stations to travel to, because each one took its own survey of London. The times were sampled at 634 points and published as postcode-district medians and contour lines. The surface between them is rebuilt from those, and when the medians of a fifth of the districts were hidden from it, it guessed them from the contour lines and the other districts to within about three minutes on average.</p>
         <p>Thin, pale ruling marks ground with no sample, mostly large parks and water. Times there are carried across from the edges. National Rail lines are not drawn, apart from Thameslink, although the journeys use them. Nothing outside the sheet was measured.</p>
@@ -470,7 +470,7 @@ footer p { max-width: 90ch; }
   </section>
 
   <footer>
-    <p>Powered by TfL Open Data, built <span class="as-of"></span>. Contains OS data © Crown copyright and database rights. River and borough edges: Office for National Statistics, <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>, via <a href="https://github.com/martinjc/UK-GeoJSON">martinjc/UK-GeoJSON</a>. Rail alignments and district names © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL, alignments prepared by <a href="https://github.com/oobrien/vis">Oliver O’Brien</a>. Map geometry derived from OpenStreetMap is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a> in the <a href="https://github.com/Ramy3077/london-commute-map">project’s repository</a>. Set in <a href="https://github.com/Omnibus-Type/Archivo">Archivo</a>, SIL Open Font Licence. Not made or endorsed by TfL.</p>
+    <p>Powered by TfL Open Data, built <span class="as-of"></span>. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019. River and borough edges: Office for National Statistics, <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>, via <a href="https://github.com/martinjc/UK-GeoJSON">martinjc/UK-GeoJSON</a>. Rail alignments and district names © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, ODbL, alignments prepared by <a href="https://github.com/oobrien/vis">Oliver O’Brien</a>. Map geometry derived from OpenStreetMap is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a> in the <a href="https://github.com/Ramy3077/london-commute-map">project’s repository</a>. Set in <a href="https://github.com/Omnibus-Type/Archivo">Archivo</a>, SIL Open Font Licence. Not made or endorsed by TfL.</p>
   </footer>
 </main>
 <dialog id="keep" aria-label="Your picture">
@@ -737,8 +737,8 @@ const mins = (v) => {
 // marker lands, which for a district round the station can be much closer in.
 function verdict(t, drawn, spot) {
   const off = drawn - t;
-  const say = Math.abs(off) < 1.5 ? "Drawn within about a minute of that." : `Drawn ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
-  return Math.abs(spot - drawn) < 1.5 ? say : `${say} Its middle, marked here, sits at ${mins(spot)}.`;
+  const say = Math.abs(off) < 1.5 ? "The map draws it true to about a minute." : `The map draws it ${mins(Math.abs(off))} too ${off > 0 ? "far out" : "close in"}.`;
+  return Math.abs(spot - drawn) < 1.5 ? say : `${say} The dot is the district’s centre, at ${mins(spot)}.`;
 }
 
 // The comparison that says most about one place: a district farther out that
@@ -746,6 +746,9 @@ function verdict(t, drawn, spot) {
 // place's distance and time. Three minutes is the least that counts, because
 // that is roughly how well the surface knows a time; one-sample districts are
 // left out; and the sheet must draw the pair the way the words tell it.
+// The opening's own pair. The find with the largest ratio rests on two samples
+// near Pimlico; these districts have five and eleven.
+const OPENING = { dest: 0, places: ["E12", "SE15"] };
 const MARGIN = 3;
 function duel(p, all, { km, t, drawn }) {
   const d = km(p), mine = Math.round(t(p));
@@ -801,13 +804,18 @@ function normalise(s) {
 }
 
 // Rank search hits: whole-name start, then word start, then anywhere.
-// A full postcode falls back to its sector ("N8 7"), then its district ("SW9").
+// A postcode with its second half begun ("SW9 1", "N87AB") means that district
+// and no other: its sector if we have it, then the district, then its other
+// sectors. "SE2 9AB" is never SE21, and "SE1 9" is never SE19.
 function search(index, query, limit = 7) {
-  const found = match(index, query, limit), code = /^([a-z]{1,2}\d[a-z\d]?)(?: (\d)[a-z]{0,2}|(\d)[a-z]{2})$/.exec(normalise(query));
-  if (found.length || !code) return found;
-  const exact = (c) => index.filter((it) => it.code && normalise(it.code) === c);
-  const sector = exact(`${code[1]} ${code[2] ?? code[3]}`), whole = sector.length ? sector : exact(code[1]);
-  return (whole.length ? whole : match(index, code[1], limit)).slice(0, limit);
+  const code = /^([a-z]{1,2}\d[a-z\d]?)(?: (\d)[a-z]{0,2}|(\d)[a-z]{2})$/.exec(normalise(query));
+  if (!code) return match(index, query, limit);
+  const like = (test) => index.filter((it) => it.code && test(normalise(it.code)));
+  for (const test of [(c) => c === `${code[1]} ${code[2] ?? code[3]}`, (c) => c === code[1], (c) => c.startsWith(`${code[1]} `)]) {
+    const found = like(test);
+    if (found.length) return found.slice(0, limit);
+  }
+  return [];
 }
 function match(index, query, limit) {
   const q = normalise(query);
@@ -828,7 +836,7 @@ function match(index, query, limit) {
   return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map((r) => r[2]);
 }
 
-return { STATES, Sheet, blend, pull, stateWeights, BREATH, passage, REACH, WAVES, waveFor, turnsBack, motion, reached, progress, weightsAt, place, FOUNTAIN, PAPERS, PAPER, SHEET, INK, ink, COVER, cover, placeLabels, planLabels, MILE, miles, mins, verdict, MARGIN, duel, boast, tally, describe, normalise, search };
+return { STATES, Sheet, blend, pull, stateWeights, BREATH, passage, REACH, WAVES, waveFor, turnsBack, motion, reached, progress, weightsAt, place, FOUNTAIN, PAPERS, PAPER, SHEET, INK, ink, COVER, cover, placeLabels, planLabels, MILE, miles, mins, verdict, OPENING, MARGIN, duel, boast, tally, describe, normalise, search };
 })();
 // ---------- unfold/scene.js ----------
 $m["unfold/scene.js"] = await (async () => {
@@ -1865,6 +1873,9 @@ function fit(x, text, width, weight, stretch, track) {
   return (100 * width) / w;
 }
 
+const credit = (x, left, first, P) => [first, "Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019."]
+  .forEach((t, i) => write(x, t, left, 657 + i * 10, face(8, 400, "normal"), P.ink));
+
 // "miles" and "minutes" begin alike, so only the ending turns over.
 function title(x, left, base, px, turn, P) {
   const track = -0.03 * px, font = face(px, 800, "condensed");
@@ -1931,14 +1942,14 @@ function sharing({ data, S, print, windowOn, rest, short, minuteish, labels, pla
     write(x, `Measured from ${short(k)}`, m, y, face(23, 800, "semi-condensed"), P.ink);
     const part = S.fold > 0.01 && S.fold < 0.99;
     const say = part
-      ? [`Caught ${Math.round(S.fold * 100)}% of the way from miles to minutes. The ink is the`, "journey: red ground is a short one, for nine on a Monday, and", "green a long one."]
+      ? [`Caught ${Math.round(S.fold * 100)}% of the way from miles to minutes. The ink is the`, "journey, by TfL’s planner: red ground is a short one and green", "a long one."]
       : minutes
-      ? ["Every place sits as far from the station as the journey in takes,", "door to station, by nine on a Monday. Railways and river are pulled", `to fit. Half of all districts are drawn within ${minuteish(e.median)} of their time.`]
-      : ["The map as it is on the ground. The ink is the journey:", "red ground is a short one, for nine on a Monday, and green a long one,", "whatever the distance."];
+      ? ["Every place sits as far from the station as the journey in takes,", "door to station, by TfL’s planner. Railways and river are pulled", `to fit. Half of all districts are drawn within ${minuteish(e.median)} of their time.`]
+      : ["The map as it is on the ground. The ink is the journey:", "by TfL’s planner, red ground is a short one and green a long one,", "whatever the distance."];
     say.forEach((t, i) => write(x, t, W - m - 470, y - 5 + i * 22, body, P.ink));
-    [`Powered by TfL Open Data, ${asOf}. Contains OS data © Crown copyright and database rights. River and borough edges: Office for National Statistics, Open Government Licence v3.0.`,
-      "Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien. National Rail lines other than Thameslink are not drawn."]
-      .forEach((t, i) => write(x, t, m, H - 58 + i * 14, face(9.6, 400, "normal"), P.ink));
+    [`Powered by TfL Open Data, ${asOf}. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights 2019.`,
+      "River and borough edges: Office for National Statistics, Open Government Licence v3.0. Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien.", "National Rail lines other than Thameslink are not drawn."]
+      .forEach((t, i) => write(x, t, m, H - 64 + i * 14, face(9.6, 400, "normal"), P.ink));
     return c;
   }
 
@@ -1974,8 +1985,8 @@ function sharing({ data, S, print, windowOn, rest, short, minuteish, labels, pla
     letter(x, { ...f, labels: fresh(), settle: true, style: { ...f.style, type: 12.5 } });
     x.restore();
     write(x, "London in minutes", m, 630, face(20, 800, "condensed"), P.ink);
-    write(x, `Distance here is journey time to ${short(k)}, by nine on a Monday`, m, 646, face(12.5, 600, "semi-condensed"), P.ink);
-    write(x, `Powered by TfL Open Data, ${asOf}. © OpenStreetMap contributors. OS data © Crown copyright.`, m, 661, face(8.5, 400, "normal"), P.ink);
+    write(x, `Distance here is journey time to ${short(k)}, by TfL’s journey planner`, m, 646, face(12.5, 600, "semi-condensed"), P.ink);
+    credit(x, m, `Powered by TfL Open Data, ${asOf}. © OpenStreetMap contributors.`, P);
     return c;
   }
 
@@ -2003,8 +2014,8 @@ function sharing({ data, S, print, windowOn, rest, short, minuteish, labels, pla
       const style = { ...f.style, type: 12.5 };
       letter(x, { ...f, style, labels: names, goal: goal && goalAt(goal, q.clock), glide, sprites: z, moving: !!goal, settle: i === 0, dt: 1000 / FPS });
       title(x, m - px * 0.04, 622, px, Math.min(Math.max((f.fold - 0.3) / 0.4, 0), 1), P);
-      write(x, `Measured from ${short(k)}, door to station, by nine on a Monday`, m, 645, face(14, 600, "semi-condensed"), P.ink);
-      write(x, "TfL Open Data. © OpenStreetMap contributors. OS data © Crown copyright.", m, 661, face(8.5, 400, "normal"), P.ink);
+      write(x, `Measured from ${short(k)}, door to station, by TfL’s journey planner`, m, 645, face(14, 600, "semi-condensed"), P.ink);
+      credit(x, m, "Powered by TfL Open Data. © OpenStreetMap contributors.", P);
     };
     return film({ canvas: c, frames: clipFrames, fps: FPS, draw, tell });
   }
@@ -2015,7 +2026,7 @@ return { posterSize, clipFrames, sharing };
 })();
 // ---------- unfold/app.js ----------
 await (async () => {
-const { PAPERS, REACH, Sheet, boast, describe, duel, miles, mins, motion, place, progress, reached, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } = $m["unfold/core.js"];
+const { OPENING, PAPERS, REACH, Sheet, boast, describe, duel, miles, mins, motion, place, progress, reached, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } = $m["unfold/core.js"];
 const { buildScene, frames } = $m["unfold/scene.js"];
 const { createRenderer } = $m["unfold/gl.js"];
 const { drawPlate, face, forgetWidths, letter, rehearse, strikeAll } = $m["unfold/plate.js"];
@@ -2329,7 +2340,7 @@ const short = (k) => data.dests[k].name.replace(" St Pancras", "");
 function words() {
   const target = S.anim?.to.fold ?? S.fold, k = S.dest, name = short(k);
   $("lede").textContent = S.say ?? (target > 0.5
-    ? `Distance is now time. Each place sits as far from ${name} as the journey in takes, door to station, by nine on a Monday.`
+    ? `Distance is now time. Each place sits as far from ${name} as the journey in takes, door to station, by TfL’s journey planner.`
     : `The map you know. Red ground is a short journey from ${name}, green a long one, whatever the distance.`);
   $("go").textContent = target > 0.5 ? "Put it back in miles" : "Redraw it in minutes";
   $("go").setAttribute("aria-pressed", target > 0.5);
@@ -2468,7 +2479,7 @@ function list() {
   }));
   if (!found.length && q.value.trim()) {
     const li = document.createElement("li");
-    li.textContent = "Not on this sheet, which runs from Hendon to Eltham";
+    li.textContent = "Nothing measured under that name. The sheet runs from Hendon to Eltham; try a station nearby";
     hits.append(li);
   }
   hits.hidden = !q.value.trim();
@@ -2689,6 +2700,7 @@ async function keep(b, make, name, words) {
   const blob = await new Promise((r) => make().toBlob(r, "image/png")).catch(() => null);
   release();
   b.disabled = false;
+  b.focus({ preventScroll: true }); // switched off, it lost the focus the dialog hands back
   if (!blob) return false;
   if (kept.url) URL.revokeObjectURL(kept.url);
   Object.assign(kept, { url: URL.createObjectURL(blob), blob, name, words, file: new File([blob], name, { type: "image/png" }) });
@@ -2779,7 +2791,7 @@ function ease(ms, step) {
   });
 }
 async function opening() {
-  const body = document.body, pair = data.surprises.find((f) => f.kind === "farther-faster");
+  const body = document.body, pair = OPENING;
   let live = true;
   S.quiet = true;
   S.inked = 0;
@@ -2805,7 +2817,7 @@ async function opening() {
   await ease(1500, (t) => { if (!live) return false; S.inked = 1.5 * smooth(t); });
   if (!live) return;
   S.inked = 2;
-  say(`${far.name} is twice as far from ${name} as ${near.name} is.`);
+  say(`${far.name} is nearly twice as far from ${name} as ${near.name} is.`);
   S.demo = pair.places.map((id) => ({ id, grow: 0 }));
   await ease(900, (t) => { if (!live) return false; S.demo.forEach((d, i) => { d.grow = smooth(Math.min(Math.max(t * 1.35 - i * 0.35, 0), 1)); }); });
   await wait(1500);

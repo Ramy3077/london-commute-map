@@ -1,4 +1,4 @@
-import { PAPERS, REACH, Sheet, boast, describe, duel, miles, mins, motion, place, progress, reached, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } from "./core.js";
+import { OPENING, PAPERS, REACH, Sheet, boast, describe, duel, miles, mins, motion, place, progress, reached, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
 import { drawPlate, face, forgetWidths, letter, rehearse, strikeAll } from "./plate.js";
@@ -312,7 +312,7 @@ const short = (k) => data.dests[k].name.replace(" St Pancras", "");
 function words() {
   const target = S.anim?.to.fold ?? S.fold, k = S.dest, name = short(k);
   $("lede").textContent = S.say ?? (target > 0.5
-    ? `Distance is now time. Each place sits as far from ${name} as the journey in takes, door to station, by nine on a Monday.`
+    ? `Distance is now time. Each place sits as far from ${name} as the journey in takes, door to station, by TfL’s journey planner.`
     : `The map you know. Red ground is a short journey from ${name}, green a long one, whatever the distance.`);
   $("go").textContent = target > 0.5 ? "Put it back in miles" : "Redraw it in minutes";
   $("go").setAttribute("aria-pressed", target > 0.5);
@@ -451,7 +451,7 @@ function list() {
   }));
   if (!found.length && q.value.trim()) {
     const li = document.createElement("li");
-    li.textContent = "Not on this sheet, which runs from Hendon to Eltham";
+    li.textContent = "Nothing measured under that name. The sheet runs from Hendon to Eltham; try a station nearby";
     hits.append(li);
   }
   hits.hidden = !q.value.trim();
@@ -672,6 +672,7 @@ async function keep(b, make, name, words) {
   const blob = await new Promise((r) => make().toBlob(r, "image/png")).catch(() => null);
   release();
   b.disabled = false;
+  b.focus({ preventScroll: true }); // switched off, it lost the focus the dialog hands back
   if (!blob) return false;
   if (kept.url) URL.revokeObjectURL(kept.url);
   Object.assign(kept, { url: URL.createObjectURL(blob), blob, name, words, file: new File([blob], name, { type: "image/png" }) });
@@ -762,7 +763,7 @@ function ease(ms, step) {
   });
 }
 async function opening() {
-  const body = document.body, pair = data.surprises.find((f) => f.kind === "farther-faster");
+  const body = document.body, pair = OPENING;
   let live = true;
   S.quiet = true;
   S.inked = 0;
@@ -788,7 +789,7 @@ async function opening() {
   await ease(1500, (t) => { if (!live) return false; S.inked = 1.5 * smooth(t); });
   if (!live) return;
   S.inked = 2;
-  say(`${far.name} is twice as far from ${name} as ${near.name} is.`);
+  say(`${far.name} is nearly twice as far from ${name} as ${near.name} is.`);
   S.demo = pair.places.map((id) => ({ id, grow: 0 }));
   await ease(900, (t) => { if (!live) return false; S.demo.forEach((d, i) => { d.grow = smooth(Math.min(Math.max(t * 1.35 - i * 0.35, 0), 1)); }); });
   await wait(1500);

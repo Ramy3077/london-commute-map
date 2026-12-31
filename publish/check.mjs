@@ -56,10 +56,10 @@ async function visit(browser, engine, size, framed) {
     await until(() => document.fonts.check("700 16px Archivo") && [...document.fonts].every((x) => x.status === "loaded"));
 
     // The opening tells its story and ends on the question.
-    await until(() => window.said.some((t) => /twice as far/.test(t)));
+    await until(() => window.said.some((t) => /nearly twice as far/.test(t)));
     await shot("1-opening");
     await until(() => !unfold.S.quiet && !unfold.S.anim);
-    assert.deepEqual((await f.evaluate(() => window.said)).map((t) => t.split(" ").slice(0, 4).join(" ")), ["This is the London", "Manor Park is twice", "But the journey from", "Distance is now time."]);
+    assert.deepEqual((await f.evaluate(() => window.said)).map((t) => t.split(" ").slice(0, 4).join(" ")), ["This is the London", "Manor Park is nearly", "But the journey from", "Distance is now time."]);
     assert.equal(await f.evaluate(() => unfold.S.fold), 1);
     await shot("2-landed");
     const seen = await f.evaluate(() => { const r = document.getElementById("q").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
@@ -79,6 +79,7 @@ async function visit(browser, engine, size, framed) {
     assert.equal(await f.isVisible("#keep-save"), !framed);
     await shot("4-picture");
     await f.click("#keep-close");
+    assert.equal(await f.evaluate(() => document.activeElement.id), "picture", "focus goes back to the button");
 
     // Another station, the other paper, a find.
     await f.evaluate(() => document.querySelector('#dests input[value="3"]').click());
