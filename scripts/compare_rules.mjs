@@ -5,7 +5,7 @@
 //
 // --write stores the result in data/fairground.json, for the page to print.
 import { readFileSync, writeFileSync } from "node:fs";
-import { buildGraph, travel, rank, good, km } from "../fairground/core.js";
+import { buildGraph, travel, rank, good, km, CLOSE } from "../fairground/core.js";
 import { load, readBase } from "./stations.mjs";
 import { RAW, readRaw } from "./raw.mjs";
 
@@ -60,35 +60,39 @@ const fixed = places.map((_, j) => [mean(sample.map(w => worst(w, j))), j]).sort
 const rules = { "Fair Ground": cols(model), "Straight line, fitted": cols(flat), "Nearest for the furthest person": cols(away), "Nearest to the middle": middle, [`Always ${places[fixed]}`]: () => fixed };
 const SIZES = [["2 to 3", 2, 3], ["4 to 8", 4, 8], ["2 to 8", 2, 8]], GROUPS = 5000;
 const judge = (from, groups) => SIZES.map(([name, lo, hi]) => {
-  const got = Object.fromEntries(Object.keys(rules).map(k => [k, { same: 0, extra: 0 }]));
-  let group = 0, held = 0, size = 0;
+  const got = Object.fromEntries(Object.keys(rules).map(k => [k, { same: 0, near: 0, extra: 0 }]));
+  let group = 0, held = 0, size = 0, ranged = 0;
   for (let g = 0; g < groups; g++) {
     const who = draw(lo + random(hi - lo + 1), from), best = Math.min(...places.map((_, j) => worst(who, j)));
-    for (const [k, f] of Object.entries(rules)) { const x = worst(who, f(who)) - best; got[k].extra += x; if (!x) got[k].same++; }
+    for (const [k, f] of Object.entries(rules)) { const x = worst(who, f(who)) - best; got[k].extra += x; if (!x) got[k].same++; if (x <= CLOSE) got[k].near++; }
+    const mine = rules["Fair Ground"](who), said = Math.max(...who.map(i => model[i][mine]));
+    if (Math.abs(said - worst(who, mine)) <= net.about.apart.give) ranged++;
     const set = good(rank(who.map(i => model[i])), "fair", who.length);
     size += set.length; group += mean(set.map(r => worst(who, r.station) - best)); if (set.some(r => worst(who, r.station) === best)) held++;
   }
-  return { name, rules: Object.fromEntries(Object.entries(got).map(([k, v]) => [k, { same: v.same / groups, extra: v.extra / groups }])), group: { places: size / groups, extra: group / groups, held: held / groups } };
+  return { name, rules: Object.fromEntries(Object.entries(got).map(([k, v]) => [k, { same: v.same / groups, near: v.near / groups, extra: v.extra / groups }])), group: { places: size / groups, extra: group / groups, held: held / groups }, ranged: ranged / groups };
 });
 const result = judge(everyone, GROUPS);
 
-// 26 homes are few, so ask how the lead would move with a different 26.
-const names = Object.keys(rules), leads = SIZES.map(() => Object.fromEntries(names.slice(1).map(k => [k, []])));
-for (let b = 0; b < 200; b++) {
-  const from = Array.from({ length: homes.length }, () => random(homes.length));
-  judge([...new Set(from)], 250).forEach((r, i) => names.slice(1).forEach(k => leads[i][k].push(r.rules[k].extra - r.rules["Fair Ground"].extra)));
+// The homes are few, so ask how everything would move with a different set of them.
+const names = Object.keys(rules), WHAT = ["same", "near", "extra"], reps = [];
+for (let b = 0; b < 400; b++) reps.push(judge(everyone.map(() => random(homes.length)), 250));
+const range = f => { const a = reps.map(f); return [quant(a, 0.025), quant(a, 0.975)]; };
+const pc = x => Math.round(100 * x), r1 = x => +x.toFixed(1), unit = { same: pc, near: pc, extra: r1 };
+const table = result.map((r, i) => ({ size: r.name, longest: pc(r.ranged), group: { places: r1(r.group.places), extra: r1(r.group.extra), held: pc(r.group.held) },
+  rules: Object.fromEntries(names.map(k => [k, Object.fromEntries(WHAT.flatMap(w => { const u = unit[w];
+    return [[w, u(r.rules[k][w])], [w + "Range", range(q => q[i].rules[k][w]).map(u)], ...(k === names[0] ? [] : [[w + "Lead", range(q => q[i].rules[names[0]][w] - q[i].rules[k][w]).map(u)]])]; }))])) }));
+for (const t of table) {
+  console.log(`\nGroups of ${t.size}, choosing between ${places.length} places. Lead: Fair Ground minus the rule, 95% range.`);
+  for (const k of names) { const x = t.rules[k]; console.log(`  ${k.padEnd(33)} fairest ${x.same}% (${x.sameRange.join("-")})  within ${CLOSE} min ${x.near}% (${x.nearRange.join("-")})  regret ${x.extra} min (${x.extraRange.join("-")})${x.extraLead ? `  lead ${x.sameLead.join(" to ")} | ${x.nearLead.join(" to ")} | ${x.extraLead.join(" to ")}` : ""}`); }
+  console.log(`  good group: ${t.group.places} places, ${t.group.extra} min worse on average, holds the fairest ${t.group.held}%; longest journey inside its range ${t.longest}%`);
 }
-result.forEach((r, i) => {
-  console.log(`\nGroups of ${r.name}: longest journey, minutes worse than the true best of ${places.length} (same pick)`);
-  for (const k of names) { const x = r.rules[k], l = leads[i][k];
-    console.log(`  ${k.padEnd(34)} ${x.extra.toFixed(1).padStart(4)}  (${Math.round(100 * x.same)}%)${l ? `   Fair Ground better by ${(x.extra - r.rules["Fair Ground"].extra).toFixed(1)}, 95% range ${quant(l, 0.025).toFixed(1)} to ${quant(l, 0.975).toFixed(1)}` : ""}`); }
-  console.log(`  Its good group: ${r.group.places.toFixed(1)} places, ${r.group.extra.toFixed(1)} worse on average, holds the true best ${Math.round(100 * r.group.held)}% of the time`);
-});
-const last = result.at(-1), verdict = Object.fromEntries(names.slice(1).map(k => { const l = leads.at(-1)[k]; return [k, quant(l, 0.025) > 0 ? "better" : quant(l, 0.975) < 0 ? "worse" : "no clear difference"]; }));
+const minutesInside = pc(mean(real.flatMap((r, i) => r.map((m, j) => +(Math.abs(model[i][j] - m) <= net.about.apart.give)))));
+console.log(`single journeys inside the range: ${minutesInside}%`);
+// Judged on regret, for all sizes together.
+const verdict = Object.fromEntries(names.slice(1).map(k => { const [lo, hi] = range(q => q[2].rules[names[0]].extra - q[2].rules[k].extra); return [k, hi < 0 ? "better" : lo > 0 ? "worse" : "no clear difference"]; }));
 console.log("\nVerdict for 2 to 8 people:", verdict);
 if (process.argv.includes("--write")) {
-  net.about.test = { homes: homes.length, places: places.length, hidden: plan.hidden.length, minutes,
-    groups: result.map(r => ({ size: r.name, group: { places: +r.group.places.toFixed(1), extra: +r.group.extra.toFixed(1), held: Math.round(100 * r.group.held) },
-      rules: Object.fromEntries(Object.entries(r.rules).map(([k, v]) => [k, { same: Math.round(100 * v.same), extra: +v.extra.toFixed(1) }])) })), verdict };
+  net.about.test = { homes: homes.length, places: places.length, hidden: plan.hidden.length, minutes, inside: minutesInside, groups: table, verdict };
   writeFileSync(FILE, JSON.stringify(net)); console.log("stored in", String(FILE));
 }

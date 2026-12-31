@@ -13,7 +13,12 @@
 //    network can't see, such as deep platforms and distant entrances.
 //
 // Journeys in the test (sets "matrix" and "pairs") are dropped before step 1.
+//
+// One choice, how hard to hold back step 4, and the range shown on each time come
+// from the learning journeys alone: a quarter are set aside, steps 1 to 4 are
+// done again without them, and the quarter is predicted. Then the next quarter.
 import { readFileSync, writeFileSync } from "node:fs";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { BOARD, BUS, EXIT, WALK, buildGraph, travel, km, slug } from "../fairground/core.js";
 import { AKA, ORDER_DATE, load, readBase } from "./stations.mjs";
 import { RAW, readRaw } from "./raw.mjs";
@@ -26,15 +31,19 @@ const quant = (a, q) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math
 const all = load(readBase());
 const raw = readRaw(all, arg("--raw") || RAW);
 if (!raw) throw new Error("no data/raw/tfl-journeys.jsonl: run scripts/fetch_tfl_times.py");
-const learn = raw.filter(r => r.set === "train");
+const report = es => { const a = es.map(Math.abs); return { n: es.length, mean: +mean(a).toFixed(1), half: +quant(a, 0.5).toFixed(1), ninety: +quant(a, 0.9).toFixed(1), worst: Math.max(...a), bias: +mean(es).toFixed(1) }; };
+const lessons = raw.filter(r => r.set === "train");
+
+const pos = new Map(all.stations.map(s => [s.name, s])), far = (a, b) => km(pos.get(a), pos.get(b));
+const title = id => ({ c2c: "c2c", "west-midlands-trains": "London Northwestern" })[id] || id.replace(/-/g, " ").replace(/\b(\w)/g, c => c.toUpperCase());
+
+function learnFrom(learn) {
 
 // ---------- 1. trains ----------
 
-const pos = new Map(all.stations.map(s => [s.name, s])), far = (a, b) => km(pos.get(a), pos.get(b));
 const lines = Object.entries(all.lines).map(([id, l]) => ({ id, name: l.name, mode: l.mode, hops: all.hops.filter(h => h[0] === id).map(h => [h[1], h[2]]) })).filter(l => l.hops.length);
 const isTfl = new Set(lines.map(l => l.id));
-const title = id => ({ c2c: "c2c", "gatwick-express": "Gatwick Express" })[id] || id.replace(/-/g, " ").replace(/\b(\w)/g, c => c.toUpperCase());
-let runs = learn.flatMap(r => r.trains).filter(t => !isTfl.has(t.line)).map(t => ({ line: t.line, calls: t.calls }));
+let runs = learn.flatMap(r => r.trains).filter(t => t.mode === "national-rail" && !isTfl.has(t.line)).map(t => ({ line: t.line, calls: t.calls }));
 const within = (a, b) => { const x = `|${a.join("|")}|`; return `|${b.join("|")}|`.includes(x) || `|${[...b].reverse().join("|")}|`.includes(x); };
 runs.sort((a, b) => b.calls.length - a.calls.length);
 runs = runs.filter((r, i) => !runs.slice(0, i).some(q => q.line === r.line && within(r.calls, q.calls)));
@@ -137,14 +146,32 @@ function fit(rows, pull) {
   }
   return withBoards(network(p, access), p);
 }
-const miss = (net, rows) => { const g = buildGraph(net), t = new Map(); return rows.map(r => { const o = idx.get(r.from); if (!t.has(o)) t.set(o, travel(g, o)); return t.get(o).minutes[idx.get(r.to)] - r.min; }); };
-const report = es => { const a = es.map(Math.abs); return { n: es.length, mean: +mean(a).toFixed(1), half: +quant(a, 0.5).toFixed(1), ninety: +quant(a, 0.9).toFixed(1), worst: Math.max(...a), bias: +mean(es).toFixed(1) }; };
 
-// How hard to hold the station minutes back is chosen on training journeys only.
-const PULLS = [2, 4, 8, 1e6];
-const folds = [0, 1, 2, 3].map(k => [journeys.filter((_, i) => i % 4 !== k), journeys.filter((_, i) => i % 4 === k)]);
-const tried = PULLS.map(pull => [pull, mean(folds.flatMap(([a, b]) => miss(fit(a, pull), b).map(Math.abs)))]);
-const pull = tried.sort((a, b) => a[1] - b[1])[0][0];
+return { lines, hops, stations, idx, S, runs, journeys, legs, lineIds, served, fit };
+}
+
+// ---------- what the learning journeys say about each other ----------
+
+// Predictions for these journeys, or null where a station has no train.
+const guess = (net, idx, rows) => { const g = buildGraph(net), t = new Map(); return rows.map(r => { const o = idx.get(r.from), d = idx.get(r.to); if (o === undefined || d === undefined) return null; if (!t.has(o)) t.set(o, travel(g, o)); return t.get(o).minutes[d]; }); };
+const PULLS = [2, 4, 8, 1e6], FOLDS = 4;
+if (!isMainThread) {
+  const k = workerData, held = lessons.filter((_, i) => i % FOLDS === k), part = learnFrom(lessons.filter((_, i) => i % FOLDS !== k));
+  parentPort.postMessage(PULLS.map(pull => guess(part.fit(part.journeys, pull), part.idx, held).map((g, i) => [g, held[i].min, held[i].from, held[i].to])));
+} else {
+const parts = await Promise.all(Array.from({ length: FOLDS }, (_, k) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: k, argv: process.argv.slice(2) }).once("message", ok).once("error", no))));
+const { lines, hops, stations, idx, S, runs, journeys, legs, lineIds, served, fit } = learnFrom(lessons);
+const miss = (net, rows) => guess(net, idx, rows).map((g, i) => g - rows[i].min);
+const unseen = PULLS.map((_, i) => parts.flatMap(p => p[i]).filter(([g]) => g !== null));
+const tried = PULLS.map((pull, i) => [pull, mean(unseen[i].map(([g, m]) => Math.abs(g - m))), i]).sort((a, b) => a[1] - b[1]);
+const [pull, , chosen] = tried[0], apart = unseen[chosen];
+// The range the page shows: whole minutes either side that hold 8 in 10 of them.
+const inside = w => mean(apart.map(([g, m]) => +(Math.abs(g - m) <= w)));
+let give = 1; while (inside(give) < 0.8) give++;
+console.log(`range: ${give} minutes either side holds ${Math.round(100 * inside(give))}%; by length`, [[0, 35], [35, 55], [55, 200]].map(([lo, hi]) => { const e = apart.filter(([g]) => g >= lo && g < hi); return `${lo}+: ${Math.round(100 * mean(e.map(([g, m]) => +(Math.abs(g - m) <= give))))}%`; }).join(", "));
+{ // yardstick on the same journeys: the best straight line
+  const d = lessons.map(r => [far(r.from, r.to), r.min]); let best = 99, at; for (let a = 0; a <= 40; a++) for (let b = 0.5; b < 6; b += 0.1) { const e = mean(d.map(([x, m]) => Math.abs(a + b * x - m))); if (e < best) { best = e; at = [a, b]; } } console.log("straight line", at, best.toFixed(2)); }
+console.log("set aside in turn", report(apart.map(([g, m]) => g - m)), "of", lessons.length);
 const net = fit(journeys, pull);
 console.log(`${S} stations, ${lines.length} lines and train runs, ${hops.length} hops, ${legs.length} timetabled rides, ${journeys.length} journeys`);
 console.log("station pull tried on training folds", tried.map(([k, e]) => `${k}: ${e.toFixed(2)}`).join(", "));
@@ -167,10 +194,27 @@ const tangent = (h, at, to) => {      // a line runs through a station rather th
   const len = Math.hypot(...out), bl = Math.hypot(...best), m = out.map((x, i) => x / len - best[i] / bl), l = Math.hypot(...m);
   return m.map(x => x / l * len);
 };
+// A fast train's hop is drawn along the track of the stopping trains beside it.
+const along = hops.map(([l, a, b], i) => {
+  if (lines[l].mode !== "rail") return null;
+  const d = (x, y) => km(stations[x], stations[y]), direct = d(a, b), best = new Map([[a, 0]]), from = new Map(), open = new Set([a]);
+  while (open.size) {
+    const u = [...open].sort((x, y) => best.get(x) - best.get(y))[0]; open.delete(u);
+    if (u === b) break;
+    hops.forEach(([m, x, y], j) => {
+      if (j === i || !["rail", "overground", "elizabeth"].includes(lines[m].mode) || (x !== u && y !== u) || d(x, y) >= direct * 0.95) return;
+      const v = x === u ? y : x, t = best.get(u) + d(x, y);
+      if (t + d(v, b) <= direct * 1.15 && t < (best.get(v) ?? 1e9)) { best.set(v, t); from.set(v, [u, j]); open.add(v); }
+    });
+  }
+  if (!from.has(b)) return null;
+  const path = []; for (let v = b; v !== a; v = from.get(v)[0]) path.unshift(from.get(v)[1]);
+  return path;
+});
 const onRail = new Set(runs.flatMap(r => r.calls));
 const data = {
   river: JSON.parse(readFileSync(new URL("../data/river.json", import.meta.url))).ring,
-  about: { period: "a weekday journey arriving at 09:00", order: `TfL route sequences fetched ${ORDER_DATE}, via tfl-ts (MIT)`, learned: journeys.length, fitted: report(miss(net, journeys)) },
+  about: { period: "a weekday journey arriving at 09:00", order: `TfL route sequences fetched ${ORDER_DATE}, via tfl-ts (MIT)`, learned: journeys.length, apart: { ...report(apart.map(([g, m]) => g - m)), give, inside: Math.round(100 * inside(give)) }, fitted: report(miss(net, journeys)) },
   cost: Object.fromEntries(Object.entries(net.cost).map(([k, v]) => [k, round(v, 2)])),
   lines: lines.map((l, i) => ({ name: SHORT[l.id] || l.name, mode: l.mode, board: round(net.lines[i].board, 2) })),
   access: net.access.map(x => round(x, 1)),
@@ -178,9 +222,11 @@ const data = {
     lines: [...new Map(lines.map((l, i) => [l.id, i, l]).filter(([, , l]) => l.hops.some(h => h.includes(s.name)))).values()],
     ...(s.rail && !onRail.has(s.name) ? { rail: 1 } : {}), ...(AKA[s.name] ? { aka: AKA[s.name] } : {}) })),
   hops: hops.map(([l, a, b, m]) => [l, a, b, round(m, 2)]),
+  along: Object.fromEntries(along.map((p, i) => [i, p]).filter(([, p]) => p)),
   bends: hops.map(h => [...tangent(h, h[1], h[2]), ...tangent(h, h[2], h[1])].map(v => round(v, 4))),
 };
 if (new Set(data.stations.map(s => slug(s.name))).size !== S) throw new Error("two stations share a link name");
 const lost = all.stations.filter(s => !served.has(s.name)).map(s => s.name);
 if (lost.length) console.log("no train seen, left out:", lost.join(", "));
 if (!CHECK) { writeFileSync(OUT, JSON.stringify(data)); console.log("wrote", String(OUT), Math.round(JSON.stringify(data).length / 1024), "KB"); }
+}

@@ -19,6 +19,19 @@ export class NightMap {
       const C = [A[0] + ax * KX / 3, A[1] - ay * KY / 3], D = [B[0] + bx * KX / 3, B[1] - by * KY / 3];
       return this.sample(A, C, D, B);
     });
+    // Fast trains run along the track of slower ones, which may do the same.
+    const full = i => {
+      if (!net.along?.[i]) return this.curves[i];
+      let here = net.hops[i][1];
+      return net.along[i].flatMap((j, k) => {
+        const line = full(j), back = net.hops[j][1] !== here;
+        here = net.hops[j][back ? 1 : 2];
+        return (back ? [...line].reverse().map(([x, y, a, b]) => [x, y, -a, -b]) : line).slice(k ? 1 : 0);
+      });
+    };
+    const drawn = net.hops.map((_, i) => full(i));
+    this.track = this.curves.filter((_, i) => !net.along?.[i]);
+    this.curves = drawn;
     this.lamp = this.glow("255,190,70", 128);
     this.sparks = CREW.map(c => this.glow([1, 3, 5].map(i => parseInt(c.color.slice(i, i + 2), 16)).join(), 48));
     const degree = net.stations.map(s => s.lines.length);
@@ -131,7 +144,7 @@ export class NightMap {
     this.river.forEach((p, i) => { const [x, y] = this.xy(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     ctx.closePath(); ctx.fillStyle = "#061a1c"; ctx.fill();
     ctx.beginPath();
-    for (const line of this.curves) this.trace({ line }, 1, 0);
+    for (const line of this.track) this.trace({ line }, 1, 0);
     ctx.strokeStyle = "#285a51"; ctx.lineWidth = Math.min(2, 0.9 + v.k / 120); ctx.stroke();
 
     this.ctx = live;
