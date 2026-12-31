@@ -1,35 +1,35 @@
 // Canvas 2D drawing: the lettering that floats over the live map, and the
 // whole plate again for the poster (or for browsers without WebGL 2).
-import { FOUNTAIN, INK, SHEET, blend, cover, ink, placeLabels } from "./core.js";
+import { PAPERS, blend, cover, ink, placeLabels, planLabels } from "./core.js";
 
 const FACE = "Archivo, 'Helvetica Neue', Arial, sans-serif";
 export const face = (px, weight = 600, stretch = "semi-condensed") => `${weight} ${stretch} ${px}px ${FACE}`;
 const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-const HOT = css(FOUNTAIN[0].slice(1));
 
 // ---------- the sheet itself ----------
 
-function trace(ctx, layer, weights, to) {
+function trace(ctx, layer, at, to) {
   ctx.beginPath();
   for (let l = 0; l + 1 < layer.starts.length; l++) {
     for (let i = layer.starts[l]; i < layer.starts[l + 1]; i++) {
-      const [x, y] = to(blend(layer.pos, weights, i * 10));
+      const [x, y] = to(at(layer.pos, i * 10));
       if (i === layer.starts[l]) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
   }
 }
 
-export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S, fine = false }) {
+export function drawPlate(ctx, { scene, at, colour, to, unit, style: S, theme: P, fine = false }) {
+  const SHEET = P.sheet;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   const line = (layer, colourCss, width) => {
-    trace(ctx, layer, weights, to);
+    trace(ctx, layer, at, to);
     ctx.strokeStyle = colourCss;
     ctx.lineWidth = width * unit;
     ctx.stroke();
   };
-  trace(ctx, scene.edge, weights, to);
+  trace(ctx, scene.edge, at, to);
   ctx.fillStyle = SHEET;
   ctx.fill();
 
@@ -37,7 +37,7 @@ export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S, fin
   // warp, so it is cut into short pieces and filled by minute.
   const g = fine ? scene.fine() : scene.ground, row = g.nx + 1, bands = new Map();
   const mid = (i, j, k) => {
-    const p = blend(g.pos, weights, i * 10), q = blend(g.pos, weights, j * 10);
+    const p = at(g.pos, i * 10), q = at(g.pos, j * 10);
     return to([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
   };
   const minutes = (i) => colour.reduce((t, c, d) => t + c * g.time[i * 4 + d], 0);
@@ -55,27 +55,27 @@ export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S, fin
     }
   }
   for (const [t, path] of bands) {
-    ctx.fillStyle = ctx.strokeStyle = css(ink(t));
+    ctx.fillStyle = ctx.strokeStyle = css(ink(t, P.fountain));
     ctx.lineWidth = 0.3 * unit; // closes the hairline seam between pieces
     ctx.fill(path);
     ctx.stroke(path);
   }
-  trace(ctx, scene.riverRing, weights, to);
-  ctx.fillStyle = S.riverInk;
+  trace(ctx, scene.riverRing, at, to);
+  ctx.fillStyle = P.river;
   ctx.fill();
 
   line(scene.boroughs, SHEET, S.borough);
   scene.rings.forEach((set, k) => {
     if (colour[k] < 0.01) return;
     ctx.globalAlpha = colour[k];
-    for (const r of set) line(r, SHEET, S.ring);
+    for (const r of set) line(r, P.ring, S.ring);
     ctx.globalAlpha = 1;
   });
   line(scene.rail, SHEET, S.rail * 2.7);
-  line(scene.rail, INK, S.rail);
+  line(scene.rail, P.rail, S.rail);
   for (let i = 0; i < scene.stations.count; i++) {
-    const [x, y] = to(blend(scene.stations.pos, weights, i * 10));
-    for (const [r, c] of [[S.station, INK], [S.station * 0.52, SHEET]]) {
+    const [x, y] = to(at(scene.stations.pos, i * 10));
+    for (const [r, c] of [[S.station, P.glow ? SHEET : P.ink], [S.station * 0.52, P.glow ? "#ffdb99" : SHEET]]) {
       ctx.beginPath();
       ctx.arc(x, y, r * unit, 0, 7);
       ctx.fillStyle = c;
@@ -86,74 +86,165 @@ export function drawPlate(ctx, { scene, weights, colour, to, unit, style: S, fin
 
 // ---------- lettering ----------
 
-function halo(ctx, text, x, y, colour, unit, paper = SHEET, width = 4.5) {
+const widths = new Map(), plates = new Map();
+function measure(ctx, text, font, track = 0) {
+  const k = `${font}|${track}|${text}`;
+  if (!widths.has(k)) {
+    ctx.font = font;
+    ctx.letterSpacing = `${track}px`;
+    widths.set(k, ctx.measureText(text).width);
+  }
+  return widths.get(k);
+}
+export const forgetWidths = () => { widths.clear(); plates.clear(); };
+
+function halo(ctx, text, x, y, { font, track = 0, colour, paper, width }) {
+  ctx.font = font;
+  ctx.letterSpacing = `${track}px`;
+  ctx.textAlign = "left";
   ctx.lineJoin = "round";
-  ctx.lineWidth = width * unit;
+  ctx.lineWidth = width;
   ctx.strokeStyle = paper;
   ctx.strokeText(text, x, y);
   ctx.fillStyle = colour;
   ctx.fillText(text, x, y);
 }
 
-const widths = new Map();
-function measure(ctx, text, font) {
-  const k = font + text;
-  if (!widths.has(k)) {
-    ctx.font = font;
-    widths.set(k, ctx.measureText(text).width);
-  }
-  return widths.get(k);
+// A browser snaps text to whole pixels, which makes slow names shiver. Each
+// name is therefore struck once as a small picture and the picture is moved,
+// which can sit between pixels. At rest it is put back on whole ones.
+function strike(ctx, text, x, y, o, dpr, still) {
+  if (!dpr) return halo(ctx, text, x, y, o);
+  const p = plateFor(ctx, text, o, dpr);
+  let px = x - p.pad, py = y - p.mid;
+  if (still) { px = Math.round(px * dpr) / dpr; py = Math.round(py * dpr) / dpr; }
+  ctx.drawImage(p.c, px, py, p.w, p.h);
 }
-export const forgetWidths = () => widths.clear();
+
+const proper = (t) => t.replace("'", "’");
+const setting = (l, size) => {
+  const major = l.rank < 12, px = size * (major ? 0.93 : 0.96), text = proper(l.text);
+  return major ? { text: text.toUpperCase(), px, font: face(px, 800, "condensed"), track: px * 0.07 } : { text, px, font: face(px, 560, "semi-condensed"), track: 0 };
+};
+const plateFor = (ctx, text, o, dpr) => {
+  const k = `${o.font}|${text}|${o.colour}|${o.paper}|${o.width}|${dpr}`;
+  let p = plates.get(k);
+  if (p) return p;
+  if (plates.size > 400) plates.clear();
+  const pad = Math.ceil(o.width) + 1, w = Math.ceil(measure(ctx, text, o.font, o.track)) + 2 * pad, h = Math.ceil(o.px * 1.5) + 2 * pad;
+  const c = document.createElement("canvas"), mid = Math.round((h / 2) * dpr) / dpr;
+  c.width = Math.ceil(w * dpr);
+  c.height = Math.ceil(h * dpr);
+  const q = c.getContext("2d");
+  q.scale(dpr, dpr);
+  q.textBaseline = "middle";
+  halo(q, text, pad, mid, o);
+  p = { c, pad, mid, w: c.width / dpr, h: c.height / dpr };
+  plates.set(k, p);
+  return p;
+};
+export function strikeAll(ctx, f, names) {
+  const { theme: P, unit, sprites } = f, size = f.style.type * unit, big = size * 1.32;
+  for (const l of names) {
+    const s = l.big ? { text: proper(l.text), px: big, font: face(big, 800, "semi-condensed") } : setting(l, size);
+    plateFor(ctx, s.text, { ...s, colour: P.ink, paper: P.sheet, width: (l.big ? 6 : 4) * unit }, sprites);
+  }
+}
+
+const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+// Where everything lettered would go at this instant: the station and followed
+// places (`claim`) first, then the minute numerals, then every name.
+function arrange(ctx, f) {
+  const { sheet, to, unit, style: S, labels, station, follow, bounds, scale } = f;
+  const at = f.at ?? ((pos) => blend(pos, f.weights)), size = S.type * unit, big = size * 1.32;
+  const numerals = [];
+  for (const { m, alpha, angle, origin } of f.numerals ?? []) {
+    const r = m * sheet.K * scale, [hx, hy] = to(origin), x = hx + Math.sin(angle) * r, y = hy - Math.cos(angle) * r;
+    const text = m === 10 ? "10 min" : String(m), h = size * 1.4;
+    const w = Math.max(measure(ctx, text, face(size * 0.94, 800, "condensed")) + size * 0.75, h);
+    numerals.push({ text, alpha, cx: x, cy: y, x: x - w / 2, y: y - h / 2, w, h, held: true });
+  }
+
+  const claim = [], bold = face(big, 800, "semi-condensed"), sub = face(size, 600);
+  const at0 = station.map((p) => at(p.pos));
+  const home = to([0, 1].map((i) => station.reduce((s, p, j) => s + p.w * at0[j][i], 0)));
+  // Between stations the marker slides over and one name gives way to the next.
+  const lead = station.reduce((a, b) => (b.w > a.w ? b : a));
+  claim.push({ text: lead.name, x: home[0], y: home[1], dot: 6.5, grow: 1, alpha: Math.min(1, Math.max(0, lead.w * 4 - 2.4)) });
+  follow.forEach((p) => {
+    const [x, y] = to(at(p.pos)), g = p.grow ?? 1;
+    claim.push({ text: p.name, sub: p.caption, x: home[0] + (x - home[0]) * g, y: home[1] + (y - home[1]) * g, dot: 5.5, ring: true, grow: g, loud: p.loud });
+  });
+  const boxes = [], gap = 12 * unit;
+  for (const c of claim) {
+    c.w = Math.max(measure(ctx, proper(c.text), bold), c.sub ? measure(ctx, c.sub, c.loud ? bold : sub) : 0);
+    c.h = big * (c.loud ? 2.4 : c.sub ? 2.15 : 1.1);
+    let left = c.ring ? c.x <= home[0] : c.x + gap + c.w > bounds[2];
+    if (c.x + gap + c.w > bounds[2]) left = true;
+    if (c.x - gap - c.w < bounds[0]) left = false;
+    c.left = left ? 1 : 0;
+    c.bx = left ? c.x - gap - c.w : c.x + gap;
+    c.by = c.y - big * 0.55;
+    for (const b of boxes) {
+      if (hit({ x: c.bx, y: c.by, w: c.w, h: c.h }, b)) c.by = c.y >= b.y + b.h / 2 ? b.y + b.h + 2 * unit : b.y - c.h - 2 * unit;
+    }
+    boxes.push({ x: c.bx, y: c.by, w: c.w, h: c.h, held: true });
+  }
+
+  const items = labels.map((l) => {
+    const [x, y] = to(at(l.pos)), { text, px, font, track } = setting(l, size);
+    const w = measure(ctx, text, font, track), box = { x: x + 6 * unit, y: y - size * 0.6, w, h: size * 1.2 };
+    const same = claim.some((c) => Math.hypot(c.x - x, c.y - y) < 14 * unit || c.text === l.text);
+    const inside = box.x > bounds[0] && box.x + w < bounds[2] && box.y > bounds[1] && box.y + box.h < bounds[3];
+    return { l, text, font, track, px, ...box, held: f.moving && l.alpha > 0.5, skip: same, inside };
+  });
+  return { claim, numerals, boxes, items, home, big, size, bold, sub };
+}
+
+// The names' whole performance, worked out before it starts: `frameAt(j)` gives
+// the drawing state at step j of `steps`.
+export function rehearse(ctx, frameAt, steps) {
+  const boxes = [], busy = [];
+  let unit = 1, air;
+  for (let j = 0; j < steps; j++) {
+    const f = frameAt(j), a = arrange(ctx, f);
+    ({ unit, air } = f);
+    busy.push([...a.boxes, ...a.numerals]);
+    boxes.push(a.items.map((it) => (it.skip || !it.inside || f.hidden?.(it.l) ? null : it)));
+  }
+  return planLabels(boxes, busy, 7, (air ?? 3) * unit);
+}
 
 // labels: [{ text, pos, rank, alpha }] in order of importance. `alpha` eases
-// between frames so names fade rather than blink; while `moving`, visible
-// names may touch a little, but never once the map is at rest. Returns true while any
-// label is still fading.
+// between frames so names fade rather than blink. With a `goal` from rehearse()
+// they follow it; without one, visible names may touch a little while `moving`
+// but never once the map is at rest. Returns true while anything is still easing.
 export function letter(ctx, f) {
-  const { sheet, weights, colour, fold, to, unit, style: S, labels, station, follow, bounds, settle, scale } = f;
-  const size = S.type * unit;
+  const { unit, settle, dt = 16 } = f, P = f.theme ?? PAPERS.day, HOT = css(P.fountain[0].slice(1));
   ctx.textBaseline = "middle";
-  let moving = false;
+  let busy = false;
+  const { claim, numerals, boxes, items, home, big, size, bold, sub } = arrange(ctx, f);
 
-  // Minute rings are numbered where they cross the line due north.
-  const ringA = Math.max(0, Math.min(1, (fold - 0.55) / 0.45));
-  const taken = [];
-  if (ringA > 0.01 && !f.travelling) {
-    ctx.font = face(size * 0.92, 800, "condensed");
+  // Minute rings are numbered along one bearing, each as the wave gets there.
+  for (const n of numerals) {
+    const k = 0.7 + 0.3 * n.alpha, h = n.h * k, w = n.w * k;
+    ctx.globalAlpha = Math.min(n.alpha * 1.6, 1);
+    ctx.fillStyle = P.ink;
+    ctx.beginPath();
+    ctx.roundRect(n.cx - w / 2, n.cy - h / 2, w, h, h / 2);
+    ctx.fill();
+    ctx.fillStyle = P.sheet;
     ctx.textAlign = "center";
-    ctx.globalAlpha = ringA;
-    const [cx, cy] = to([0, 0]);
-    for (const m of f.bearing.on) {
-      const y = cy - Math.cos(f.bearing.angle) * m * sheet.K * scale, sx = cx + Math.sin(f.bearing.angle) * m * sheet.K * scale;
-      const text = m === 10 ? "10 min" : String(m);
-      const w = measure(ctx, text, ctx.font);
-      ctx.fillStyle = INK;
-      const h = size * 1.35, bw = Math.max(w + size * 0.7, h);
-      ctx.beginPath();
-      ctx.roundRect(sx - bw / 2, y - h / 2, bw, h, h / 2);
-      ctx.fill();
-      ctx.fillStyle = SHEET;
-      ctx.fillText(text, sx, y + size * 0.05);
-      taken.push({ x: sx - bw / 2, y: y - h / 2, w: bw, h, held: true });
-    }
-    ctx.globalAlpha = 1;
+    ctx.letterSpacing = "0px";
+    ctx.font = face(size * 0.94 * k, 800, "condensed");
+    ctx.fillText(n.text, n.cx, n.cy + size * 0.05);
   }
-
-  // The chosen station, then anything being followed, claim space first.
-  const claim = [];
-  const big = size * 1.32;
-  const home = to([0, 1].map((i) => station.reduce((s, p) => s + p.w * blend(p.pos, weights)[i], 0)));
-  const homeName = station.reduce((a, b) => (b.w > a.w ? b : a)).name;
-  claim.push({ text: homeName, x: home[0], y: home[1], font: face(big, 800, "semi-condensed"), px: big, dot: 6.5, side: "l" });
-  follow.forEach((p, i) => {
-    const [x, y] = to(blend(p.pos, weights));
-    claim.push({ text: p.name, sub: p.caption, x, y, font: face(big, 800, "semi-condensed"), px: big, dot: 5.5, ring: true, i });
-  });
+  ctx.globalAlpha = 1;
 
   for (const c of claim) {
     if (!c.ring) continue;
-    for (const [w, col] of [[7, SHEET], [2.6, INK]]) {
+    for (const [w, col] of [[7, P.sheet], [2.6, P.ink]]) {
       ctx.beginPath();
       ctx.moveTo(home[0], home[1]);
       ctx.lineTo(c.x, c.y);
@@ -161,50 +252,21 @@ export function letter(ctx, f) {
       ctx.strokeStyle = col;
       ctx.stroke();
     }
-    ctx.globalAlpha = 1;
   }
 
-  const boxes = [];
-  for (const c of claim) {
-    const w = Math.max(measure(ctx, c.text, c.font), c.sub ? measure(ctx, c.sub, face(size, 600)) : 0);
-    const gap = 12 * unit;
-    let left = c.ring ? c.x > home[0] : c.x > (bounds[0] + bounds[2]) / 2 && c.x + gap + w > bounds[2];
-    if (c.ring) left = !left;
-    if (c.x + gap + w > bounds[2]) left = true;
-    if (c.x - gap - w < bounds[0]) left = false;
-    c.left = left;
-    c.w = w;
-    c.h = c.px * (c.sub ? 2.15 : 1.1);
-    c.bx = left ? c.x - gap - w : c.x + gap;
-    c.by = c.y - c.px * 0.55;
-    for (const b of boxes) {
-      if (c.bx < b.x + b.w && c.bx + c.w > b.x && c.by < b.y + b.h && c.by + c.h > b.y) {
-        c.by = c.y >= b.y + b.h / 2 ? b.y + b.h + 2 * unit : b.y - c.h - 2 * unit;
-      }
-    }
-    boxes.push({ x: c.bx, y: c.by, w: c.w, h: c.h, held: true });
-  }
-
-  const items = labels.map((l) => {
-    const [x, y] = to(blend(l.pos, weights));
-    const font = face(size * (l.rank < 12 ? 1.06 : 0.94), l.rank < 12 ? 700 : 600, "semi-condensed");
-    const w = measure(ctx, l.text, font);
-    const same = claim.some((c) => Math.hypot(c.x - x, c.y - y) < 14 * unit) || claim.some((c) => c.text === l.text);
-    return { l, font, ax: x, x: x + 6 * unit, y: y - size * 0.6, w, h: size * 1.2, held: f.moving && l.alpha > 0.5, skip: same };
-  });
-  const everything = [...boxes, ...taken, ...items];
-  const shown = placeLabels(everything, [-1e9, -1e9, 1e9, 1e9], 3 * unit).slice(boxes.length + taken.length);
-  ctx.textAlign = "left";
+  const goals = f.goal ?? (() => {
+    const slack = (f.air ?? 3) * unit;
+    const shown = placeLabels([...boxes, ...numerals, ...items], [-1e9, -1e9, 1e9, 1e9], slack).slice(boxes.length + numerals.length);
+    return shown.map((ok, i) => ok && items[i].inside && !f.hidden?.(items[i].l));
+  })();
   items.forEach((it, i) => {
-    const ok = shown[i] && it.x > bounds[0] && it.x + it.w < bounds[2] && it.y > bounds[1] && it.y + it.h < bounds[3];
-    const goal = ok ? 1 : 0;
-    it.l.alpha = settle ? goal : it.l.alpha + (goal - it.l.alpha) * 0.18;
-    if (Math.abs(goal - it.l.alpha) < 0.02) it.l.alpha = goal;
-    else moving = true;
-    if (it.l.alpha < 0.02) return;
-    ctx.globalAlpha = it.l.alpha;
-    ctx.font = it.font;
-    halo(ctx, it.l.text, it.x, it.y + it.h / 2, INK, unit);
+    const goal = goals[i] ? 1 : 0, l = it.l;
+    const step = dt / (goal ? 260 : 170);
+    l.alpha = settle ? goal : l.alpha + Math.min(Math.max(goal - l.alpha, -step), step);
+    if (l.alpha !== goal) busy = true;
+    if (l.alpha < 0.02) return;
+    ctx.globalAlpha = l.alpha;
+    strike(ctx, it.text, it.x, it.y + it.h / 2, { font: it.font, track: it.track, px: it.px, colour: P.ink, paper: P.sheet, width: 4 * unit }, f.sprites, !f.moving);
     ctx.globalAlpha = 1;
   });
 
@@ -215,20 +277,27 @@ export function letter(ctx, f) {
       ctx.fillStyle = col;
       ctx.fill();
     };
-    dot(c.dot + 3.5, SHEET);
-    dot(c.dot + 1, c.ring ? HOT : INK);
-    if (c.ring) dot(c.dot - 2.5, SHEET);
-    else dot(c.dot - 2.5, HOT);
-    ctx.textAlign = "left";
-    ctx.font = c.font;
-    const tx = c.left ? c.bx + c.w - measure(ctx, c.text, c.font) : c.bx;
-    halo(ctx, c.text, tx, c.by + c.px * 0.55, INK, unit, SHEET, 6);
-    if (c.sub) {
-      const sf = face(size, 600);
-      const sw = measure(ctx, c.sub, sf);
-      ctx.font = sf;
-      halo(ctx, c.sub, c.left ? c.bx + c.w - sw : c.bx, c.by + c.px * 1.6, INK, unit, SHEET, 6);
+    if (c.grow <= 0) continue;
+    dot(c.dot + 3.5, P.sheet);
+    dot(c.dot + 1, c.ring ? HOT : P.ink);
+    dot(c.dot - 2.5, c.ring ? P.sheet : HOT);
+    // A name changes sides by sliding across, never by jumping.
+    let { left } = c, lift = c.by - c.y;
+    if (f.glide && !settle) {
+      const g = f.glide.get(c.text) ?? { left, lift }, k = 1 - Math.exp(-dt / 110);
+      left = Math.abs(left - g.left) < 0.004 ? left : g.left + (left - g.left) * k;
+      lift = Math.abs(lift - g.lift) < 0.2 ? lift : g.lift + (lift - g.lift) * k;
+      if (left !== c.left || lift !== c.by - c.y) busy = true;
     }
+    f.glide?.set(c.text, { left, lift });
+    const line = (text, font, px, y) => {
+      const w = measure(ctx, text, font), gap = 12 * unit;
+      strike(ctx, text, c.x + gap - left * (2 * gap + w), y, { font, px, colour: P.ink, paper: P.sheet, width: 6 * unit }, f.sprites, !f.moving);
+    };
+    ctx.globalAlpha = c.alpha ?? Math.min(Math.max((c.grow - 0.6) / 0.4, 0), 1);
+    line(proper(c.text), bold, big, c.y + lift + big * 0.55);
+    if (c.sub) line(c.sub, c.loud ? bold : sub, c.loud ? big : size, c.y + lift + big * (c.loud ? 1.68 : 1.6));
+    ctx.globalAlpha = 1;
   }
-  return moving;
+  return busy;
 }
