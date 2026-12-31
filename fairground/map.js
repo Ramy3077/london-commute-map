@@ -1,3 +1,4 @@
+import { BOARD, EXIT } from "./core.js";
 import { CREW } from "./crew.js";
 
 // Draws the night map: rail, river, everyone's light, lamps. No state of its
@@ -18,6 +19,19 @@ export class NightMap {
       const C = [A[0] + ax * KX / 3, A[1] - ay * KY / 3], D = [B[0] + bx * KX / 3, B[1] - by * KY / 3];
       return this.sample(A, C, D, B);
     });
+    // Fast trains run along the track of slower ones, which may do the same.
+    const full = i => {
+      if (!net.along?.[i]) return this.curves[i];
+      let here = net.hops[i][1];
+      return net.along[i].flatMap((j, k) => {
+        const line = full(j), back = net.hops[j][1] !== here;
+        here = net.hops[j][back ? 1 : 2];
+        return (back ? [...line].reverse().map(([x, y, a, b]) => [x, y, -a, -b]) : line).slice(k ? 1 : 0);
+      });
+    };
+    const drawn = net.hops.map((_, i) => full(i));
+    this.track = this.curves.filter((_, i) => !net.along?.[i]);
+    this.curves = drawn;
     this.lamp = this.glow("255,190,70", 128);
     this.sparks = CREW.map(c => this.glow([1, 3, 5].map(i => parseInt(c.color.slice(i, i + 2), 16)).join(), 48));
     const degree = net.stations.map(s => s.lines.length);
@@ -88,9 +102,9 @@ export class NightMap {
       const path = [];
       for (let v = trip.node(s); trip.from[v] >= 0; v = trip.from[v]) {
         const how = trip.how[v], u = trip.from[v];
-        if (how === "board" || how === "exit") continue;
+        if (how === BOARD || how === EXIT) continue;
         if (!seen.has(v)) {
-          const ride = typeof how === "number", a = place(u), b = place(v);
+          const ride = how >= 0, a = place(u), b = place(v);
           const line = ride ? this.curves[how] : this.normals([0, 0.5, 1].map(t => [0, 1].map(j => this.pos[Math.min(a, b)][j] * (1 - t) + this.pos[Math.max(a, b)][j] * t)));
           seen.set(v, { line, back: ride ? this.net.hops[how][1] !== a : a > b, ride, t0: trip.time[u], t1: trip.time[v] });
         }
@@ -130,7 +144,7 @@ export class NightMap {
     this.river.forEach((p, i) => { const [x, y] = this.xy(p); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     ctx.closePath(); ctx.fillStyle = "#061a1c"; ctx.fill();
     ctx.beginPath();
-    for (const line of this.curves) this.trace({ line }, 1, 0);
+    for (const line of this.track) this.trace({ line }, 1, 0);
     ctx.strokeStyle = "#285a51"; ctx.lineWidth = Math.min(2, 0.9 + v.k / 120); ctx.stroke();
 
     this.ctx = live;
@@ -139,7 +153,7 @@ export class NightMap {
 
   // scene: { people:[{crew, strands}], t, settle 0..1, lamps: per-station 0..1, place, names }
   draw(scene) {
-    const { ctx, w, h, view: v } = this, { people, t, settle, lamps, place } = scene;
+    const { ctx, w, h, view: v } = this, { people, t, settle, lamps, place, group = [] } = scene;
     ctx.setTransform(this.canvas.width / w, 0, 0, this.canvas.height / h, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     ctx.drawImage(this.ground(), 0, 0, w, h);
@@ -210,6 +224,7 @@ export class NightMap {
       ctx.fillStyle = big ? "#fff6dc" : g > 0.05 ? `rgba(255,${Math.round(205 + 35 * g)},${Math.round(120 + 90 * g)},${0.55 + 0.45 * g})` : "#7fa596";
       ctx.fill();
       if (big) { ctx.lineWidth = 3; ctx.strokeStyle = "#ffc64a"; ctx.stroke(); }
+      else if (settle > 0.05 && group.includes(s)) { ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffc64a"; ctx.stroke(); }
     });
     this.labels(scene);
   }

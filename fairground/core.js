@@ -13,6 +13,8 @@ export const km = (a, b) => Math.hypot((a.lat - b.lat) * KM_LAT, (a.lng - b.lng)
 
 // ---------- journeys ----------
 
+export const BOARD = -1, EXIT = -2, WALK = -3, BUS = -4;
+
 // The journey graph has three layers. Layer 0 is the street before boarding
 // anything, layer 1 the street after a ride, and then one platform for each line
 // at each station. The first boarding is cheap because you time your arrival for
@@ -26,67 +28,62 @@ export function buildGraph(net) {
     return platform.get(k);
   };
   const rides = net.hops.map(([line, a, b, min]) => [plat(line, a), plat(line, b), min]);
-  const out = Array.from({ length: 2 * n + at.length }, () => []);
-  const link = (u, v, min, how) => out[u].push([v, min, how]);
-  net.hops.forEach((h, i) => {
-    link(rides[i][0], rides[i][1], rides[i][2], i);
-    link(rides[i][1], rides[i][0], rides[i][2], i);
-  });
+  const size = 2 * n + at.length, links = [];
+  const link = (u, v, min, how) => links.push(u, v, min, how);
+  rides.forEach(([a, b, min], i) => { link(a, b, min, i); link(b, a, min, i); });
   at.forEach(([line, s], i) => {
-    link(s, 2 * n + i, c.first, "board");
-    link(n + s, 2 * n + i, c.board[net.lines[line].mode], "board");
-    link(2 * n + i, n + s, c.exit, "exit");
+    // access: extra minutes between this station's street and its platforms.
+    const extra = net.access?.[s] ?? 0;
+    link(s, 2 * n + i, Math.max(0, c.first + extra), BOARD);
+    link(n + s, 2 * n + i, net.lines[line].board ?? c.board[net.lines[line].mode], BOARD);
+    link(2 * n + i, n + s, Math.max(0, c.exit + extra), EXIT);
   });
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
     if (a === b) continue;
     const d = km(net.stations[a], net.stations[b]);
-    if (d <= c.walkMax) {
-      link(a, b, d * c.walk, "walk");
-      link(n + a, n + b, d * c.walk, "walk");
-    }
-    if (d <= c.busMax) {
-      link(a, n + b, c.busFirst + d * c.bus, "bus");
-      link(n + a, n + b, c.busWait + d * c.bus, "bus");
-    }
+    if (d <= c.walkMax) { link(a, b, d * c.walk, WALK); link(n + a, n + b, d * c.walk, WALK); }
+    if (d <= c.busMax) { link(a, n + b, c.busFirst + d * c.bus, BUS); link(n + a, n + b, c.busWait + d * c.bus, BUS); }
   }
-  return { n, out, at };
+  // Packed by starting node, because this is searched again on every drag.
+  const m = links.length / 4, start = new Int32Array(size + 1), to = new Int32Array(m), min = new Float64Array(m), how = new Int32Array(m);
+  for (let i = 0; i < m; i++) start[links[4 * i] + 1]++;
+  for (let i = 0; i < size; i++) start[i + 1] += start[i];
+  const next = start.slice();
+  for (let i = 0; i < m; i++) { const k = next[links[4 * i]]++; to[k] = links[4 * i + 1]; min[k] = links[4 * i + 2]; how[k] = links[4 * i + 3]; }
+  return { n, size, at, start, to, min, how };
 }
 
-// Shortest times from one station to every node, with how each was reached.
+// Shortest times from one station to every node, with how each was reached: a
+// hop's number, or one of the codes above.
 export function travel(graph, origin) {
-  const size = graph.out.length;
-  const time = new Float64Array(size).fill(Infinity);
-  const from = new Int32Array(size).fill(-1), how = new Array(size).fill(null);
-  const heap = [[0, origin]];
-  time[origin] = 0;
-  while (heap.length) {
-    const [t, u] = heap[0], last = heap.pop();
-    if (heap.length) {
+  const { n, size, start, to, min } = graph;
+  const time = new Float64Array(size).fill(Infinity), from = new Int32Array(size).fill(-1), how = new Int32Array(size).fill(BOARD);
+  const heap = new Int32Array(size + 1), slot = new Int32Array(size).fill(-1);
+  let count = 0;
+  const up = (i, v) => {
+    while (i) { const p = (i - 1) >> 1; if (time[heap[p]] <= time[v]) break; heap[i] = heap[p]; slot[heap[i]] = i; i = p; }
+    heap[i] = v; slot[v] = i;
+  };
+  time[origin] = 0; up(count++, origin);
+  while (count) {
+    const u = heap[0], last = heap[--count];
+    if (count) {
       let i = 0;
-      for (;;) {
-        let k = 2 * i + 1;
-        if (k >= heap.length) break;
-        if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++;
-        if (heap[k][0] >= last[0]) break;
-        heap[i] = heap[k]; i = k;
+      for (let k = 1; k < count; k = 2 * i + 1) {
+        if (k + 1 < count && time[heap[k + 1]] < time[heap[k]]) k++;
+        if (time[heap[k]] >= time[last]) break;
+        heap[i] = heap[k]; slot[heap[i]] = i; i = k;
       }
-      heap[i] = last;
+      heap[i] = last; slot[last] = i;
     }
-    if (t > time[u]) continue;
-    for (const [v, w, h] of graph.out[u]) {
-      const nt = t + w;
+    const t = time[u];
+    for (let k = start[u]; k < start[u + 1]; k++) {
+      const v = to[k], nt = t + min[k];
       if (nt >= time[v] - 1e-9) continue;
-      time[v] = nt; from[v] = u; how[v] = h;
-      let i = heap.length;
-      heap.push([nt, v]);
-      while (i) {
-        const p = (i - 1) >> 1;
-        if (heap[p][0] <= nt) break;
-        heap[i] = heap[p]; heap[p] = [nt, v]; i = p;
-      }
+      time[v] = nt; from[v] = u; how[v] = graph.how[k];
+      up(slot[v] < 0 ? count++ : slot[v], v);
     }
   }
-  const { n } = graph;
   const node = s => (time[s] <= time[n + s] ? s : n + s);
   const exact = Float64Array.from({ length: n }, (_, s) => time[node(s)]);
   return { origin, time, from, how, node, exact, minutes: Array.from(exact, t => Math.round(t)) };
@@ -98,8 +95,8 @@ export function route(net, graph, trip, to) {
   const place = v => (v < n ? v : v < 2 * n ? v - n : at[v - 2 * n][1]);
   for (let v = trip.node(to); trip.from[v] >= 0; v = trip.from[v]) {
     const h = trip.how[v], u = trip.from[v];
-    if (h === "board" || h === "exit") continue;
-    const kind = typeof h === "number" ? "ride" : h;
+    if (h === BOARD || h === EXIT) continue;
+    const kind = h >= 0 ? "ride" : h === BUS ? "bus" : "walk";
     const line = kind === "ride" ? net.hops[h][0] : null;
     const next = legs[0];
     if (next && next.kind === kind && next.line === line && next.from === place(v) && kind !== "bus") {
@@ -127,6 +124,22 @@ export const compare = mode => (a, b) => (mode === "total"
 export function rank(minutes, mode = "fair") {
   if (!minutes.length) return [];
   return minutes[0].map((_, s) => score(minutes, s)).sort(compare(mode));
+}
+
+// Every place too close to the best for these estimates to tell apart: within
+// CLOSE minutes on the longest journey, or on average for each person.
+export const CLOSE = 3;
+export function good(ranked, mode, people) {
+  const best = ranked[0], cost = r => (mode === "total" ? (r.total - best.total) / people : r.worst - best.worst);
+  return ranked.filter(r => cost(r) <= CLOSE);
+}
+
+// What the page offers: up to `most` good places far enough apart to be real
+// alternatives, then a few that are a little worse.
+export function choices(ranked, stations, mode, people, most = 4, extra = 3) {
+  const all = good(ranked, mode, people), group = shortlist(all, stations, most);
+  const more = shortlist([...group, ...ranked.slice(all.length)], stations, group.length + extra).slice(group.length);
+  return { group, more, count: all.length };
 }
 
 export function shortlist(ranked, stations, count = 4, apart = APART_KM) {

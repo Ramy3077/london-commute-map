@@ -26,7 +26,8 @@ test("journey times match a separate, slower method", () => {
   }
   for (const k of on) {
     const [l, s] = k.split(",").map(Number);
-    edges.push([s, key(l, s), c.first], [n + s, key(l, s), c.board[net.lines[l].mode]], [key(l, s), n + s, c.exit]);
+    const extra = net.access ? net.access[s] : 0;
+    edges.push([s, key(l, s), Math.max(0, c.first + extra)], [n + s, key(l, s), net.lines[l].board ?? c.board[net.lines[l].mode]], [key(l, s), n + s, Math.max(0, c.exit + extra)]);
   }
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (a !== b) {
     const d = dist(a, b);
@@ -45,7 +46,7 @@ test("journey times match a separate, slower method", () => {
 });
 
 test("every station can be reached from every other, and staying put takes no time", () => {
-  trips.forEach((t, i) => { assert.equal(t.minutes[i], 0); assert.ok(t.minutes.every(m => m >= 0 && m < 120)); });
+  trips.forEach((t, i) => { assert.equal(t.minutes[i], 0); assert.ok(t.minutes.every(m => m >= 0 && m < 180)); });
 });
 
 test("the legs of a journey join up", () => {
@@ -112,6 +113,19 @@ test("the shortlist keeps the best place and spreads the rest out", () => {
   }
 });
 
+test("every good place is within a few minutes of the best, and none is left out", () => {
+  for (const g of groups) for (const mode of core.MODES) {
+    const rows = g.map(s => trips[s].minutes), ranked = core.rank(rows, mode);
+    const cost = s => { const each = rows.map(r => r[s]); return mode === "fair" ? Math.max(...each) : each.reduce((a, b) => a + b) / g.length; };
+    const best = Math.min(...rows[0].map((_, s) => cost(s))), near = rows[0].map((_, s) => s).filter(s => cost(s) <= best + core.CLOSE + 1e-9);
+    assert.deepEqual(core.good(ranked, mode, g.length).map(r => r.station).sort((a, b) => a - b), near);
+    const { group, more, count } = core.choices(ranked, net.stations, mode, g.length), all = [...group, ...more].map(r => r.station);
+    assert.equal(count, near.length); assert.equal(group[0], ranked[0]); assert.ok(group.length <= 4 && more.length <= 3);
+    assert.ok(group.every(r => near.includes(r.station)) && more.every(r => !near.includes(r.station)));
+    all.forEach((a, i) => all.slice(0, i).forEach(b => assert.ok(core.km(net.stations[a], net.stations[b]) >= core.APART_KM)));
+  }
+});
+
 test("links carry stations, and names only when asked", () => {
   const S = { people: [{ station: at("Brixton"), name: "Zoë, & Co" }, { station: at("Earl's Court"), name: "" }], mode: "total" };
   assert.equal(core.writeLink(S, net.stations), "#at=brixton,earls-court&by=total");
@@ -168,12 +182,27 @@ test("eight people differ in shape and stay apart in colour for colour-blind eye
   assert.ok(least > 0.1, `closest pair ${least}`);
 });
 
-test("the published accuracy is the one the page prints", () => {
-  const { hidden, fitted, choice } = net.about;
-  assert.equal(fitted.n, 580); assert.equal(hidden.n, 580);
-  assert.ok(hidden.mean > fitted.mean, "hidden error should be the worse, and it is the one shown");
-  assert.ok(hidden.mean < 5 && choice.groups >= 1000);
-  // The page says the model picks no better than one fixed answer. If a new
-  // build changes that, the sentence in app.js has to change too.
-  assert.ok(choice.always.extra <= choice.extra, "about() in app.js says otherwise");
+test("what the page says about its accuracy is what the test found", () => {
+  const { apart, learned, fitted, test: judged } = net.about;
+  assert.equal(fitted.n, learned);
+  assert.ok(apart.mean > fitted.mean, "journeys set aside should be the harder ones");
+  assert.ok(judged.homes >= 20 && judged.minutes.ours.n >= 400 && judged.places === 24);
+  assert.ok(judged.minutes.ours.mean < judged.minutes.line.mean && judged.inside >= 80);
+  // The page's table claims a win. If a new build loses to a simple rule, the page has to change.
+  for (const [k, v] of Object.entries(judged.verdict)) assert.equal(v, "better", k);
+  judged.groups.forEach(g => assert.ok(g.late[0] <= g.usual && g.usual <= g.late[1]));
+});
+
+test("fast trains are drawn along joined-up track", () => {
+  for (const [i, path] of Object.entries(net.along)) {
+    let [, here, end] = net.hops[i];
+    for (const j of path) { const [, a, b] = net.hops[j]; assert.ok(a === here || b === here); here = a === here ? b : a; assert.notEqual(j, +i); }
+    assert.equal(here, end);
+  }
+});
+
+test("National Rail is there, and Clapham Junction to Victoria is quick", () => {
+  assert.ok(net.lines.filter(l => l.mode === "rail").length > 5);
+  for (const name of ["Clapham Junction", "Lewisham", "Peckham Rye", "East Croydon", "Surbiton", "Bromley South", "Ealing Broadway", "Wimbledon"]) assert.ok(at(name) >= 0, name);
+  assert.ok(trips[at("Clapham Junction")].minutes[at("Victoria")] <= 22);
 });

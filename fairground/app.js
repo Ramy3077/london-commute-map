@@ -15,6 +15,17 @@ let result = null;      // { minutes, fair, total, list, place, now }
 
 const nameOf = s => net.stations[s].name;
 const tag = p => p.name || LETTERS[p.crew];
+const listed = (a, word) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} ${word} ${a.at(-1)}` : a[0]);
+// One journey is usually within `give` minutes. The longest in a group runs over
+// more often than under, because the best-looking place is partly a lucky guess.
+// Both come from journeys kept out of the model.
+const give = () => net.about.apart.give;
+const span1 = m => (m ? `${Math.max(1, m - give())}–${m + give()}` : "0");
+const late = () => net.about.test.groups[S.people.length < 4 ? 0 : 1].late;
+const spanAll = m => { const [lo, hi] = late(); return m ? `${Math.max(1, m + lo)}–${m + hi}` : "0"; };
+const inWords = r => r.replace("–", " to ") + " minutes";
+const roughly = total => Math.round(total / 5) * 5;
+const covers = "This covers the Tube, DLR, Overground, Elizabeth line and National Rail, out to roughly zone 4 or 5.";
 const mins = n => `${n} ${n === 1 ? "minute" : "minutes"}`;
 const tripFrom = s => { if (!trips.has(s)) trips.set(s, core.travel(graph, s)); return trips.get(s); };
 const strandsFrom = s => { if (!strands.has(s)) strands.set(s, map.strands(graph, tripFrom(s))); return strands.get(s); };
@@ -26,10 +37,10 @@ function solve() {
   const minutes = S.people.map(p => tripFrom(p.station).minutes);
   const fair = core.rank(minutes, "fair"), total = core.rank(minutes, "total");
   const ranked = S.mode === "fair" ? fair : total;
-  const list = core.shortlist(ranked, net.stations);
+  const { group, more, count } = core.choices(ranked, net.stations, S.mode, S.people.length);
   if (S.pick === ranked[0].station) S.pick = null;
   const place = S.pick ?? ranked[0].station;
-  result = { minutes, fair: fair[0], total: total[0], best: ranked[0], list, now: core.score(minutes, place), place };
+  result = { minutes, fair: fair[0], total: total[0], best: ranked[0], group, more, count, now: core.score(minutes, place), place };
   // A lamp is as bright as a place is good: full for the best, out at ten
   // minutes worse, by whichever measure is chosen.
   const n = S.people.length;
@@ -38,9 +49,6 @@ function solve() {
     const worse = S.mode === "fair" ? r.worst - fair[0].worst : (r.total - total[0].total) / n;
     return Math.max(0, 1 - worse / 10) ** 1.6;
   });
-  // How many other places are as good, as far as these estimates can tell?
-  const usual = Math.round(net.about.hidden.mean);
-  result.close = ranked.filter(r => (S.mode === "fair" ? r.worst - fair[0].worst : (r.total - total[0].total) / n) <= usual).length - 1;
   result.reach = net.stations.map((_, s) => Math.max(...minutes.map(m => m[s])));
 }
 
@@ -78,8 +86,8 @@ function paint() {
     $("sign").classList.toggle("under", under);
     $("sign").style.setProperty("--shift", `${shift}px`);
   }
-  map.draw({ people, t: S.t, settle: result ? S.settle : 0.35, lamps, place, avoid,
-    first: [...new Set([...S.people.map(p => p.station), ...(result ? result.list.map(r => r.station) : [])])].filter(s => s !== place) });
+  map.draw({ people, t: S.t, settle: result ? S.settle : 0.35, lamps, place, avoid, group: result ? result.group.map(r => r.station) : [],
+    first: [...new Set([...S.people.map(p => p.station), ...(result ? result.group.map(r => r.station) : [])])].filter(s => s !== place) });
   placeTokens();
   const sign = $("sign");
   sign.hidden = !(result && S.settle > 0.02);
@@ -213,55 +221,52 @@ function render() {
     const who = p.name ? `${p.name}, ${nameOf(p.station)}` : nameOf(p.station);
     p.row.querySelector(".who b").textContent = who;
     p.row.querySelector(".who small").textContent = r ? routeText(p) : "Tap to change";
-    p.row.querySelector(".who").setAttribute("aria-label", `${LETTERS[p.crew]}, ${who}. ${r ? mins(r.now.each[i]) + ". " : ""}Change station`);
+    p.row.querySelector(".who").setAttribute("aria-label", `${LETTERS[p.crew]}, ${who}. ${r ? `About ${mins(r.now.each[i])}. ` : ""}Change station`);
     p.row.querySelector(".x").setAttribute("aria-label", `Remove ${tag(p)}, from ${nameOf(p.station)}`);
+    p.row.classList.toggle("far", !!r && r.now.gap > 0 && r.now.each[i] === r.now.worst);
     const longest = r && r.now.gap > 0 && r.now.each[i] === r.now.worst;
-    p.row.querySelector(".min").innerHTML = r ? `${r.now.each[i]}<small> min</small>${longest ? "<em>longest</em>" : ""}` : "";
+    p.row.querySelector(".min").innerHTML = r ? `${r.now.each[i]}<small> min</small><em>${longest ? "longest" : span1(r.now.each[i])}</em>` : "";
     p.row.querySelector(".bulbs").style.setProperty("--span", span);
     p.row.querySelector(".bulbs").hidden = !r;
   });
   if (!S.race) showBulbs(Infinity);
 
-  const rail = S.people.filter(p => net.stations[p.station].rail).map(p => nameOf(p.station));
-  const unique = [...new Set(rail)];
-  $("rail").hidden = !r || !unique.length;
-  $("rail").textContent = `National Rail trains aren't counted. Journeys from ${unique.length > 2 ? "some of these stations" : unique.join(" and ")} may be much quicker than this, and the fairest place may be somewhere else.`;
-
   if (!r) return;
-  const own = S.pick === null, both = r.fair.station === r.total.station;
-  $("kicker").textContent = !own ? `If you met at` : S.mode === "fair" ? "The fairest place to meet is" : "The least travel overall is at";
-  $("place").textContent = nameOf(r.place);
-  $("signName").textContent = nameOf(r.place);
+  // Places these estimates can't tell apart are offered as equals.
+  const inGroup = r.group.some(g => g.station === r.place), several = inGroup && r.group.length > 1;
+  $("kicker").textContent = !inGroup ? "If you met at" : several ? (S.mode === "fair" ? "Good places to meet" : "Least travel, at any of these")
+    : S.mode === "fair" ? "The fairest place to meet is" : "The least travel overall is at";
+  $("place").hidden = several; $("group").hidden = !several;
+  $("place").textContent = $("signName").textContent = nameOf(r.place);
+  const held = document.activeElement?.closest?.("#group") && document.activeElement.dataset.station;
+  $("group").innerHTML = r.group.map(g => `<li><button data-station="${g.station}" aria-pressed="${g.station === r.place}"><b>${esc(nameOf(g.station))}</b><span>${S.mode === "fair" ? `longest ${spanAll(g.worst)}` : `total about ${roughly(g.total)}`}</span></button></li>`).join("");
+  if (held) ($("group").querySelector(`[data-station="${held}"]`) || $("panel")).focus();
   $("promise").innerHTML = r.now.worst === 0 ? "You're all there already."
-    : r.now.gap === 0 ? `Everyone travels about <b>${mins(r.now.worst)}</b>.`
-    : `Nobody travels more than about <b>${mins(r.now.worst)}</b>.`;
-  const usual = Math.round(net.about.hidden.mean);
-  $("close").hidden = !own || !r.close || !r.now.worst;
-  $("close").textContent = `${r.close === 1 ? "One other station comes" : `${r.close} other stations come`} within ${usual} minutes${S.mode === "fair" ? "" : " a person"}. That's how far out these estimates usually are, so any of them could be the real best.`;
-  $("back").hidden = own;
-  $("back").textContent = `Back to ${nameOf(r.best.station)}`;
-  $("period").innerHTML = `Estimates for a weekday, arriving at 9am. Evenings, weekends and last trains home aren't covered, so <a target="_blank" rel="noopener" href="https://tfl.gov.uk/plan-a-journey/">check with TfL</a> before you go.`;
+    : `${several ? `At ${esc(nameOf(r.place))}, the` : "The"} longest journey should be <b>${inWords(spanAll(r.now.worst))}</b>.`;
+  const left = r.count - r.group.length;
+  $("close").hidden = !several;
+  $("close").textContent = `Too close to call: these are within ${core.CLOSE} minutes${S.mode === "fair" ? "" : " a person"} of each other, less than the estimates can be out by.${left ? ` Another ${left === 1 ? "station" : `${left} stations`}${r.group.length < 4 ? " close by" : ""} ${left === 1 ? "is" : "are"} as good.` : ""}`;
+  $("back").hidden = inGroup;
+  $("back").textContent = r.group.length > 1 ? "Back to the good places" : `Back to ${nameOf(r.best.station)}`;
+  $("period").innerHTML = `<b>These are weekday-morning times.</b> Evening and weekend trains run differently, so <a target="_blank" rel="noopener" href="https://tfl.gov.uk/plan-a-journey/">check with TfL</a> for your day, and for the last train home.`;
 
   for (const b of $("modes").children) {
-    const m = b.dataset.mode, x = r[m];
+    const m = b.dataset.mode;
     b.setAttribute("aria-pressed", String(S.mode === m));
-    b.querySelector(".m-place").textContent = nameOf(x.station);
-    b.querySelector("small").textContent = `longest ${x.worst}, total ${x.total} min`;
+    b.querySelector("small").textContent = m === "fair" ? `longest ${spanAll(r.fair.worst)} min` : `about ${roughly(r.total.total)} min in all`;
   }
   $("trade").hidden = false;
-  if (both) $("trade").textContent = "The fairest place is also the least travel overall.";
+  if (core.good([r.fair, r.total], "fair", n).length === 2) $("trade").textContent = `${nameOf(r.total.station)} does well on both: longest ${spanAll(r.total.worst)}, about ${roughly(r.total.total)} in all.`;
   else {
-    const saves = r.fair.total - r.total.total, from = S.mode === "fair" ? r.fair : r.total;
-    const hit = r.total.each.indexOf(r.total.worst), p = S.people[hit];
+    const saves = r.fair.total - r.total.total, hit = r.total.each.indexOf(r.total.worst), p = S.people[hit];
     const them = p.name || `${LETTERS[p.crew]}, from ${nameOf(p.station)},`;
-    $("trade").textContent = r.total.worst === r.fair.worst ? "Both have the same longest journey."
-      : from === r.fair
-        ? `${nameOf(r.total.station)} would save ${mins(saves)} between you, but ${them} would travel ${r.total.worst} instead of ${r.fair.each[hit]}.`
-        : `${nameOf(r.fair.station)} costs ${mins(saves)} more between you, but the longest journey drops from ${r.total.worst} to ${r.fair.worst}.`;
+    $("trade").textContent = S.mode === "fair"
+      ? `${nameOf(r.total.station)} would save about ${mins(saves)} between you, but ${them} would travel about ${r.total.worst} instead of ${r.fair.each[hit]}.`
+      : `${nameOf(r.fair.station)} costs about ${mins(saves)} more between you, but the longest journey drops from about ${r.total.worst} to ${r.fair.worst}.`;
   }
 
-  const key = document.activeElement?.dataset?.station;
-  $("otherList").innerHTML = r.list.slice(1).map(o => {
+  const key = document.activeElement?.closest?.("#otherList") && document.activeElement.dataset.station;
+  $("otherList").innerHTML = r.more.map(o => {
     const marks = o.each.map((m, i) => ({ m, crew: S.people[i].crew })).sort((a, b) => a.m - b.m);
     let last = -9;
     const dots = marks.map(({ m, crew }) => {
@@ -269,10 +274,10 @@ function render() {
       return [x, crew];
     });
     const over = Math.max(0, last - 96);
-    return `<button class="other" data-station="${o.station}" aria-pressed="${o.station === r.place}"><b>${esc(nameOf(o.station))}</b><span>longest ${o.worst}, total ${o.total}</span><svg viewBox="0 0 330 26" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M4 13H326" stroke="#2b5a52" stroke-width="2"/>${dots.map(([x, c]) => badge(c, LETTERS[c]).replace("<svg ", `<svg x="${((x - over) * 3.3 - 11).toFixed(1)}" y="2" width="22" height="22" `)).join("")}</svg></button>`;
+    return `<button class="other" data-station="${o.station}" aria-pressed="${o.station === r.place}"><b>${esc(nameOf(o.station))}</b><span>longest ${spanAll(o.worst)}</span><svg viewBox="0 0 330 26" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="M4 13H326" stroke="#2b5a52" stroke-width="2"/>${dots.map(([x, c]) => badge(c, LETTERS[c]).replace("<svg ", `<svg x="${((x - over) * 3.3 - 11).toFixed(1)}" y="2" width="22" height="22" `)).join("")}</svg></button>`;
   }).join("");
-  if (key !== undefined) $("otherList").querySelector(`[data-station="${key}"]`)?.focus();
-  $("others").hidden = r.list.length < 2;
+  if (key) $("otherList").querySelector(`[data-station="${key}"]`)?.focus();
+  $("others").hidden = !r.more.length;
 
   const fields = $("nameFields");
   if (fields.dataset.crew !== S.people.map(p => p.crew).join()) {
@@ -281,14 +286,15 @@ function render() {
   }
 }
 
-const lostText = () => (S.lost ? `${S.lost === 1 ? "One person" : `${S.lost} people`} in that link had to be left out. This takes up to ${MAX_PEOPLE} people, from stations in inner London.` : "");
+const lostText = () => (S.lost ? `${S.lost === 1 ? "One person" : `${S.lost} people`} in that link had to be left out. This takes up to ${MAX_PEOPLE} people, from the stations it knows.` : "");
 
 let sayId;
 function say(text) { clearTimeout(sayId); sayId = setTimeout(() => { $("live").textContent = text; }, 250); }
 function sayAnswer(lead = "") {
   if (!result) return lead && say(lead);
   const r = result, who = S.people.filter((_, i) => r.now.each[i] === r.now.worst).map(p => p.name || nameOf(p.station));
-  say(`${lead} ${$("kicker").textContent} ${nameOf(r.place)}. Longest journey about ${mins(r.now.worst)}, from ${who.join(" and ")}.`);
+  const names = r.group.map(g => nameOf(g.station));
+  say(`${lead} ${$("kicker").textContent}${$("group").hidden ? ` ${nameOf(r.place)}` : `: ${listed(names, "and")}. Showing ${nameOf(r.place)}`}. Longest journey about ${inWords(spanAll(r.now.worst))}, from ${who.join(" and ")}.`);
 }
 
 // ---------- changing things ----------
@@ -450,7 +456,7 @@ function find() {
   hits = q ? core.search(net.stations, q) : recent.get().map(n => slugs.get(n)).filter(i => i !== undefined);
   cursor = 0;
   if (S.people.length < MAX_PEOPLE || moving) $("adderNote").textContent = q && !hits.length
-    ? `No station here matches “${q}”. This covers the Tube, DLR, Overground and Elizabeth line in inner London, roughly zones 1 to 3.`
+    ? `No station here matches “${q}”. ${covers}`
     : q ? "" : hits.length ? "Used before on this device." : "Two or three letters are enough.";
   showHits();
 }
@@ -508,7 +514,9 @@ function wireAdder() {
 
 async function share() {
   const url = location.origin + location.pathname + core.writeLink(S, net.stations, true);
-  const text = `${nameOf(result.place)}: nobody travels more than about ${mins(result.now.worst)}.`;
+  const several = S.pick === null && result.group.length > 1;
+  const text = several ? `Good places to meet: ${listed(result.group.map(g => nameOf(g.station)), "or")}. The longest journey should be about ${inWords(spanAll(Math.max(...result.group.map(g => g.worst))))} on a weekday morning.`
+    : `${nameOf(result.place)}: the longest journey should be about ${inWords(spanAll(result.now.worst))} on a weekday morning.`;
   const button = $("shareBtn"), flash = m => { button.textContent = m; say(m); setTimeout(() => { button.textContent = "Share this"; }, 2500); };
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {
     try { await navigator.share({ title: "Fair Ground", text, url }); return; } catch (e) { if (e.name === "AbortError") return; }
@@ -518,11 +526,17 @@ async function share() {
 }
 
 function about() {
-  const { hidden, fitted, choice } = net.about;
-  $("about").innerHTML = `<p>They are estimates. This project holds real TfL journey times to only four stations: Liverpool Street, King's Cross, Canary Wharf and Paddington. To cover everywhere else, a model of the network was fitted to those ${fitted.n} times, using TfL's own order of stations on every line.</p>
-<p>To test it, each of the four was hidden in turn and predicted from the rest. The estimates were out by ${hidden.mean} minutes on average, and one in ten by ${Math.round(hidden.ninety)} or more. Choosing between the four for ${choice.groups.toLocaleString("en-GB")} random groups, its pick matched the one from TfL's real times ${choice.same}% of the time, and made the longest journey ${choice.extra} minutes worse on average. That is no better than always answering ${choice.always.name} (${choice.always.same}%, and ${choice.always.extra} minutes worse), so trust the journey times more than the single winner. Treat places within a few minutes of each other as equally good.</p>
-<p>A journey runs from the street at one station to the street at the other, on the Tube, DLR, Overground, Elizabeth line, buses or foot. National Rail isn't counted, which matters most in south London. All times are for a weekday arrival at 9am; there is no data here on evenings, weekends or last trains.</p>
-<p><b>Fairest</b> means the shortest longest journey, then the least total. <b>Least total</b> adds everyone's minutes together. Other suggestions are at least ${core.APART_KM} km apart. Brighter lamps on the map are better places by whichever you've picked.</p>`;
+  const { apart, learned, test } = net.about, all = test.groups.at(-1), ours = all.rules["Fair Ground"], [small, big] = test.groups;
+  const row = ([k, name]) => { const x = all.rules[k]; return x ? `<tr><th scope="row">${name}</th><td>${x.same}%</td><td>${x.near}%</td><td>${x.extra}</td></tr>` : ""; };
+  const fixed = Object.keys(all.rules).at(-1), rows = [["Fair Ground", "Fair Ground"], ["Nearest for the furthest person", "Nearest to whoever is furthest away"], ["Nearest to the middle", "Nearest the middle"], ["Always Liverpool Street", "Always Liverpool Street"], [fixed, `${fixed}, the best fixed answer`]];
+  $("about").innerHTML = `<p>They are estimates. A model of the network learned from ${learned.toLocaleString("en-GB")} journeys in TfL's journey planner, for a weekday arrival at 9am.</p>
+<p>It was tested on journeys it had never seen, from ${test.homes} stations to ${test.places} meeting places. One journey was out by ${test.minutes.ours.mean} minutes on average, and within ${give()} minutes ${test.inside}% of the time.</p>
+<p>Then random groups of two to eight chose between those places. This is how often each way of choosing found the fairest by TfL's own times, how often it came within ${core.CLOSE} minutes, and how many minutes it added to the longest journey on average.</p>
+<table><thead><tr><th scope="col">Way of choosing</th><th scope="col">Fairest</th><th scope="col">Within ${core.CLOSE}</th><th scope="col">Added</th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table>
+<p>Bigger groups are harder: ${small.rules["Fair Ground"].near}% within ${core.CLOSE} minutes for two or three people, ${big.rules["Fair Ground"].near}% for four or more. The good places listed included the real fairest ${all.group.held}% of the time.</p>
+<p>The longest journey usually ran ${big.usual} minutes over the estimate in groups of four or more, so its range leans late. Checked on other stations, that range held ${big.lateHolds}% of the time.</p>
+<p><b>Evenings and weekends aren't covered.</b> There is no data here on them or on last trains, and the best place may change.</p>
+<p><b>Fairest</b> means the shortest longest journey, then the least total. <b>Least total</b> adds everyone's minutes together. Suggestions are at least ${core.APART_KM} km apart. Brighter lamps on the map are better places by whichever you've picked. A journey runs from the street at one station to the street at the other.</p>`;
 }
 
 // ---------- start ----------
@@ -541,7 +555,7 @@ async function start() {
   map = new NightMap($("map"), net);
   wireStage(); wireAdder(); about();
   for (const b of $("modes").children) b.onclick = () => { S.mode = b.dataset.mode; S.pick = null; changed(); };
-  $("otherList").onclick = e => { const b = e.target.closest("button"); if (b) { S.pick = +b.dataset.station === result.best.station ? null : +b.dataset.station; changed(); } };
+  $("group").onclick = $("otherList").onclick = e => { const b = e.target.closest("button"); if (b) { S.pick = +b.dataset.station === result.best.station ? null : +b.dataset.station; changed(); if (e.currentTarget.id === "otherList") $("panel").scrollTo({ top: 0 }); } };
   $("back").onclick = () => { S.pick = null; changed(); $("panel").focus({ preventScroll: true }); };
   $("nameFields").addEventListener("input", e => {
     S.people[+e.target.dataset.i].name = core.cleanName(e.target.value); syncTokens(); render();
