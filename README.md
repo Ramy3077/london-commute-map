@@ -91,6 +91,8 @@ If you have a `cache/geocode/` folder from before the postcode fix above, delete
 
 `pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, postcode districts, cache-key invalidation) and for the time warp and published figures behind `unfold.html`. CI runs both on pull requests and on pushes to `main`.
 
+`node publish/build.mjs` presses `unfold.html` into one self-contained file, `publish/unfold-london.html`; `node publish/check.mjs` opens it with the network blocked. Run the first after any change to `unfold/`. CI checks both.
+
 `tests/unfold_browser.cjs` drives `unfold.html` in Chromium and is run by hand.
 
 ## Notes and limits

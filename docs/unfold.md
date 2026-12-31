@@ -42,8 +42,20 @@
 - **Relief is the warp.** Shading comes from how tightly each patch is gathered. It adds no information the ruling does not already carry.
 - **The river** is cut into the cloth as a distance-to-bank field, so its engraved lines stretch with it.
 - **Night** is a second set of inks, not a second set of times. All journeys are still for nine on a Monday. The page follows the device's light or dark setting until told otherwise.
-- **The opening** uses the "twice as far, and there first" find: two lines swap length. Any key, touch or scroll ends it, and it never plays with reduced motion or on a link to a particular map.
+- **The opening** uses the "twice as far, and there first" find: two lines swap length, with one plain sentence for each beat, and it ends on the question "Where do you live?". Any key, touch or scroll ends it, and it never plays with reduced motion or on a link to a particular map.
 - **The film** is compressed with the browser's own encoder and wrapped by about 60 lines in `clip.js`, so nothing is uploaded and no library is loaded. Without WebCodecs it is recorded in real time.
+
+## Your own place
+
+Looking up a place replays the opening about it: back to miles, two lines, then the pull. The second line is its rival (`duel` in `core.js`): a district farther out that gets in sooner, or a nearer one it beats, whichever has the larger ratio of distances. Gaps under three minutes and one-sample districts do not count, and the sheet must draw the pair the way the words tell it. A test recounts every such claim, for all 145 districts and four stations, against `data/`. Tapping the map gives the same answer without the replay.
+
+"Get the picture to send" makes a 1080 x 1350 PNG with that sentence and that map.
+
+## One file to publish
+
+`node publish/build.mjs` writes `publish/unfold-london.html`: code, data and font inline, nothing to install. `--check` fails if the committed file is out of date. `node publish/check.mjs` opens it in Chromium and WebKit, phone and desktop, inside a sandboxed frame with a strict content policy, and fails on any console error or outside request. CI runs both.
+
+A sandboxed frame refuses downloads and the share sheet, and storage throws. The page stores nothing, and there it hides Save and Share and shows the finished picture to be held or right-clicked. The address is only written when the page is not in a frame, so a published copy cannot be linked to one station.
 
 ## Decisions
 
