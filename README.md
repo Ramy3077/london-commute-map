@@ -47,6 +47,101 @@ Pick **Living together**, choose a destination for each of two or three people, 
 - **Three districts are less certain, and say so.** The postcode lookup and the district outlines come from different sources, and in E20, N13 and N15 they disagree about a quarter or more of the sample points. N15's times to Liverpool Street and King's Cross probably read a few minutes slow, because three of its eight points are in Tottenham and Palmers Green. E20's points are around the Olympic Park, so its outline, not its time, looks out of date. This is separate from the sector bug, so a rebuild may not change it.
 - **Direct only** uses the median over the parts of a district that have a direct ride. A badge warns when that is under half of it.
 
+## Fair Ground: where should we all meet?
+
+![Fair Ground](docs/fairground.webp)
+
+`fairground.html` takes the stations two to eight friends are coming from and finds where to meet. Everyone's light runs out along the lines at once, and the first station all of it reaches is the fairest place. Drag anyone to another station and the answer follows.
+
+- **Fairest** is the shortest longest journey, then the least total. **Least total** adds everyone's minutes.
+- **Good places** are shown as equals. Up to four, at least 1.2 km apart, come within three minutes of the best, because the estimates can't separate anything closer. When only one or two do, **Next best** lists up to three more.
+- **The link** holds stations, for example `#at=brixton,stratford&by=total`. Names are added only if you type them in for sharing, and never appear in the address bar.
+- **People** differ by letter and shape as well as colour. The eight colours were chosen by search to stay apart under three kinds of colour blindness, and a test holds that.
+
+### Does it beat a simple rule?
+
+Yes. Random groups chose between 24 places, and TfL's own times decided who was right. The model had never seen any of these journeys. "Added" is how many minutes longer the longest journey was than at the truly fairest place. Brackets are 95% ranges.
+
+| Groups of 2 to 8 | Picks the fairest | Within 3 minutes of it | Added, on average |
+|---|---|---|---|
+| **Fair Ground** | **47%** (32 to 65) | **75%** (57 to 89) | **2.2 min** (1.2 to 3.4) |
+| Nearest to whoever is furthest away | 14% (6 to 28) | 28% (16 to 48) | 6.8 (4.4 to 9.5) |
+| Nearest the middle | 12% (6 to 20) | 25% (14 to 38) | 7.5 (5.8 to 10.6) |
+| Always Liverpool Street | 9% (0 to 30) | 26% (1 to 52) | 6.4 (4.4 to 9.2) |
+| Always Tottenham Court Road, the best fixed answer with hindsight | 10% (0 to 28) | 29% (7 to 45) | 6.3 (5.1 to 8.4) |
+
+| By size | Picks the fairest | Within 3 minutes | Added |
+|---|---|---|---|
+| 2 to 3 people | 58% | 82% | 1.6 min |
+| 4 to 8 people | 41% | 73% | 2.4 min |
+
+A fitted straight line picks the same places as "nearest to whoever is furthest away". The first version, which had real times to only four stations, lost to always answering Liverpool Street. On that same four-way choice, this one picks the fairest 74% of the time against 63%, and adds 0.7 minutes against 1.6. For groups of four or more that lead (70% against 63%) could still be chance.
+
+### Does it work when friends actually meet?
+
+**On a Friday evening, yes: as well as on a Monday morning. On a Saturday with engineering works it does worse, with no clear lead over the simplest rules.** The model only ever learned Monday mornings and was not changed for this. The 23 homes and 16 places were fixed before any of these times were fetched. Brackets are 95% ranges.
+
+| Groups of 2 to 8, choosing between 16 places | Friday, arriving 19:30 | Monday, arriving 09:00 |
+|---|---|---|
+| **Fair Ground** picks the fairest | **45%** (25 to 64) | 41% (28 to 62) |
+| **Fair Ground** within 3 minutes of it | **73%** (53 to 87) | 68% (53 to 86) |
+| **Fair Ground** adds, on average | **2.2 min** (1.2 to 4.0) | 2.4 min (1.4 to 3.5) |
+| Nearest the middle: fairest, within 3, added | 23%, 43%, 6.0 min | 23%, 40%, 5.9 min |
+| Nearest to whoever is furthest away | 19%, 40%, 5.7 min | 21%, 37%, 5.6 min |
+| Always Liverpool Street | 14%, 29%, 6.8 min | 21%, 39%, 5.3 min |
+| Always Tottenham Court Road, best with hindsight | 11%, 33%, 6.4 min | 12%, 36%, 5.3 min |
+| One journey: average error, within 5 minutes | 3.2 min, 83% | 3.1 min, 84% |
+
+On Friday its lead over every simple rule is larger than chance for coming within three minutes and for minutes added. For picking the very fairest, the lead over the place nearest the middle could be chance.
+
+| Stress test: Saturday 30 January 2027, arriving 14:00 | Fairest | Within 3 minutes | Added |
+|---|---|---|---|
+| **Fair Ground** | 36% (17 to 59) | 57% (31 to 86) | 5.1 min (1.4 to 9.4) |
+| Nearest to whoever is furthest away | 20% | 39% | 5.3 |
+| Nearest the middle | 22% | 40% | 5.8 |
+
+That Saturday had the fewest closures of the four checked, but the Central, Piccadilly, Mildmay and Waterloo & City lines still had planned work. It is one disrupted day, not a typical Saturday. Journeys ran 3.2 minutes over the estimate on average, and the page's range for the longest journey held 58% of the time, against 80% on the Friday and 90% on the Monday, whose times it was set from. The page knows nothing about closures.
+
+The page's times stay weekday-morning ones, and it says so. On the learning journeys, Friday was 0.4 minutes quicker than the model on average, so an evening version would change nothing worth showing. One Friday and one Saturday were tested. Ordinary Saturdays, Sundays, late nights and last trains weren't.
+
+### Is the detailed model worth having?
+
+For the times, yes. For the choice, no. A plain version uses the same rail map and trains with five averages for all of London: minutes a stop, a kilometre, a change, a kilometre on foot, and to set out.
+
+| Same test, groups of 2 to 8 | Fitted in detail | Five averages |
+|---|---|---|
+| Picks the fairest | 47% | 53% |
+| Within 3 minutes of it | 75% | 78% |
+| Added, on average | 2.2 min | 1.7 min |
+| Average error of one journey | **3.1 min** | 3.7 min |
+| One journey within 5 minutes | **83%** | 76% |
+
+The differences in the first three rows could be chance, so the rail map is what beats the simple rules. The page prints everyone's minutes, though, and the detailed fit gets those closer. It was also closer on the learning journeys, a quarter set aside at a time: 3.0 minutes against 3.9. That is why it stays.
+
+### Where its times come from
+
+They are **estimates** for a weekday arrival at 09:00. The page says so beside the answer.
+
+- `scripts/fetch_tfl_times.py` asked TfL's journey planner for the 1,750 journeys in `scripts/tfl_plan.json`, arriving on Monday 11 January 2027. The replies are in `data/raw/`.
+- `scripts/build_network.mjs` learns from 1,026 of them. TfL lines follow TfL's own order of stations ([tfl-ts](https://www.npmjs.com/package/tfl-ts), MIT). National Rail trains are the ones TfL offered in its answers. Waits, changes, walks and buses are fitted.
+- `scripts/fetch_tfl_times.py --out-of-hours` fetched another 1,750, for Friday 15 and Saturday 30 January 2027. They are only used to test, never to learn from.
+- `scripts/compare_rules.mjs` runs the test on the other 724: 26 homes to 24 places, and 100 random pairs. No learning journey starts at a test home or touches eight of the 24 places. Every modelling choice was made, and committed, before this set was opened.
+
+| Journey times | Average error | Within 5 minutes |
+|---|---|---|
+| Learning journeys, a quarter set aside at a time | 3.0 min | 85% |
+| Test journeys | 3.1 min | 83% |
+| Test journeys, a fitted straight line | 6.3 min | |
+
+- **The longest journey runs over.** The best-looking place is partly a lucky guess, so the real longest journey was usually 4 minutes over the estimate in groups of four or more. The page shows a range that leans late, set from the test: up to 9 minutes over. Set on half the homes and checked on the other half, such ranges held 70 to 81% of the time, not the 80% aimed for in every case.
+- **Three test homes couldn't be scored.** Hayes, Isleworth and New Barnet have no trains in the learning journeys, so the page leaves them out, along with St Helier and St Johns.
+- **The test offered 24 places; the page offers all 476 stations.** There are no TfL times to score that wider choice, and it is harder. Giving every station errors like the test's, the page would find the very fairest 32% of the time, come within three minutes 64% of the time, and add 2.9 minutes. That is an estimate, not a measurement.
+- **On the eight places it never learned a journey to, the lead isn't proven.** For 2 to 8 people it picks the fairest 44% of the time, against 39% for the place nearest the middle, and adds 2.5 minutes against 4.5.
+- With 23 homes the ranges are wide. They cover a different choice of homes, not a different choice of places.
+- It suggests stations, not venues.
+
+To rebuild: `npm install --no-save tfl-ts@2.19.0 uk-railway-stations@1.13.0`, then `node scripts/build_network.mjs` and `node scripts/compare_rules.mjs --write`. They take one to two minutes each. `tests/fairground_browser.cjs` drives the page with Playwright and is not part of CI.
+
 ## Files
 
 There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it. `shared.js` holds the scoring, ranking, wording and URL state as pure functions; `shared-ui.js` draws the shared view and is only fetched when you open it. There is no build step for the page.
@@ -94,6 +189,7 @@ If you have a `cache/geocode/` folder from before the postcode fix above, delete
 - Journey times, stations and zones: **Powered by TfL Open Data**, used under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Contains OS data &copy; Crown copyright and database rights.
 - Map data and tiles &copy; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Reverse geocoding by OpenStreetMap Nominatim.
 - Postcode district outlines: [missinglink/uk-postcode-polygons](https://github.com/missinglink/uk-postcode-polygons).
+- Fair Ground: river outline from Office for National Statistics boundaries, OGL v3.0; station order via [tfl-ts](https://www.npmjs.com/package/tfl-ts), MIT; National Rail station positions from [uk-railway-stations](https://www.npmjs.com/package/uk-railway-stations), ODbL 1.0; Shrikhand and Figtree typefaces, SIL Open Font License.
 - Map rendering: [Leaflet](https://leafletjs.com).
 
 ## Licence
