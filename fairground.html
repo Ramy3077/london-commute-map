@@ -43,14 +43,15 @@
     <div class="answer" id="answer" hidden>
       <p class="kicker" id="kicker"></p>
       <h2 class="place" id="place"></h2>
+      <ul class="group" id="group" aria-labelledby="kicker"></ul>
       <p class="promise" id="promise"></p>
       <p class="note" id="close"></p>
       <button class="quiet" id="back" hidden></button>
     </div>
 
     <div class="modes" id="modes" role="group" aria-label="What matters more" hidden>
-      <button data-mode="fair"><b>Fairest</b><span class="m-place"></span><small></small></button>
-      <button data-mode="total"><b>Least total</b><span class="m-place"></span><small></small></button>
+      <button data-mode="fair"><b>Fairest</b><small></small></button>
+      <button data-mode="total"><b>Least total</b><small></small></button>
     </div>
     <p class="trade" id="trade" hidden></p>
 
@@ -63,7 +64,7 @@
     </div>
 
     <div id="others" hidden>
-      <h3>Also good</h3>
+      <h3>Next best</h3>
       <div class="others" id="otherList"></div>
     </div>
 

@@ -140,7 +140,7 @@ export class NightMap {
 
   // scene: { people:[{crew, strands}], t, settle 0..1, lamps: per-station 0..1, place, names }
   draw(scene) {
-    const { ctx, w, h, view: v } = this, { people, t, settle, lamps, place } = scene;
+    const { ctx, w, h, view: v } = this, { people, t, settle, lamps, place, group = [] } = scene;
     ctx.setTransform(this.canvas.width / w, 0, 0, this.canvas.height / h, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
     ctx.drawImage(this.ground(), 0, 0, w, h);
@@ -211,6 +211,7 @@ export class NightMap {
       ctx.fillStyle = big ? "#fff6dc" : g > 0.05 ? `rgba(255,${Math.round(205 + 35 * g)},${Math.round(120 + 90 * g)},${0.55 + 0.45 * g})` : "#7fa596";
       ctx.fill();
       if (big) { ctx.lineWidth = 3; ctx.strokeStyle = "#ffc64a"; ctx.stroke(); }
+      else if (settle > 0.05 && group.includes(s)) { ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffc64a"; ctx.stroke(); }
     });
     this.labels(scene);
   }

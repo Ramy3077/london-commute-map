@@ -134,6 +134,14 @@ export function good(ranked, mode, people) {
   return ranked.filter(r => cost(r) <= CLOSE);
 }
 
+// What the page offers: up to `most` good places far enough apart to be real
+// alternatives, then a few that are a little worse.
+export function choices(ranked, stations, mode, people, most = 4, extra = 3) {
+  const all = good(ranked, mode, people), group = shortlist(all, stations, most);
+  const more = shortlist([...group, ...ranked.slice(all.length)], stations, group.length + extra).slice(group.length);
+  return { group, more, count: all.length };
+}
+
 export function shortlist(ranked, stations, count = 4, apart = APART_KM) {
   const out = [];
   for (const r of ranked) {

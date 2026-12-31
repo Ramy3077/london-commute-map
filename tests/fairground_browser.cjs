@@ -15,7 +15,7 @@ const URL_ = process.env.URL || "http://localhost:8123/fairground.html";
     catch (e) { console.log("FAILED", name, "\n", e.message); process.exitCode = 1; }
     await ctx.close();
   };
-  const place = p => p.textContent("#place");
+  const place = p => p.textContent("#signName");
   const phone = devices["iPhone 13"], desk = { viewport: { width: 1280, height: 800 } };
   const centre = async l => { const b = await l.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   const AT = "#at=brixton,walthamstow-central,hampstead,greenwich";
@@ -76,6 +76,21 @@ const URL_ = process.env.URL || "http://localhost:8123/fairground.html";
       await p.reload(); await p.waitForSelector("#answer:not([hidden])"); assert.notEqual(await place(p), fair);
       await p.click("[data-mode=fair]"); await p.locator(".other").first().click();
       assert.notEqual(await place(p), fair); await p.click("#back"); assert.equal(await place(p), fair);
+    }),
+    run("good places are offered as equals, by touch and by keyboard", phone, async p => {
+      await p.goto(URL_ + AT); await p.waitForFunction(() => !document.body.classList.contains("racing"));
+      const names = p.locator("#group button"), n = await names.count();
+      assert.ok(n > 1 && await p.isHidden("#place") && await p.isVisible("#close"));
+      const before = await p.textContent("#rows");
+      await names.nth(1).tap();
+      assert.equal(await place(p), await names.nth(1).locator("b").textContent());
+      assert.equal(await names.nth(1).getAttribute("aria-pressed"), "true"); assert.equal(await names.count(), n);
+      assert.notEqual(await p.textContent("#rows"), before); assert.match(p.url(), /meet=/);
+      assert.ok(await p.isHidden("#back"));
+      await names.nth(0).focus(); await p.keyboard.press("Enter");
+      assert.equal(await p.evaluate(() => document.activeElement.closest("#group") && document.activeElement.getAttribute("aria-pressed")), "true");
+      assert.ok(!p.url().includes("meet="));
+      for (const b of await names.all()) assert.ok((await b.boundingBox()).height >= 44);
     }),
     run("names go in the shared link only", { ...desk, permissions: ["clipboard-read", "clipboard-write"] }, async (p, ctx) => {
       await p.goto(URL_ + AT); await p.waitForSelector("#answer:not([hidden])");
