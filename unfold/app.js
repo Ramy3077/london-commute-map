@@ -1,4 +1,4 @@
-import { PAPERS, REACH, Sheet, describe, miles, mins, motion, place, progress, reached, search, stateWeights, turnsBack, verdict, waveFor, weightsAt } from "./core.js";
+import { PAPERS, REACH, Sheet, boast, describe, duel, miles, mins, motion, place, progress, reached, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
 import { drawPlate, face, forgetWidths, letter, rehearse, strikeAll } from "./plate.js";
@@ -7,6 +7,8 @@ import { clipFrames, sharing } from "./print.js";
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const [data, geo] = await Promise.all(["warp", "geo"].map(async (n) => {
+  const inline = $(`data-${n}`); // the one-file build carries its data with it
+  if (inline) return JSON.parse(inline.textContent);
   const r = await fetch(`data/unfold-${n}.json`);
   if (!r.ok) throw new Error(`data/unfold-${n}.json: ${r.status}`);
   return r.json();
@@ -29,9 +31,16 @@ const things = [
   ...data.stations.map((s) => ({ ...s, id: `@${s.name}`, kind: "station", ...pick(at(s.x, s.y)) })),
 ];
 function pick({ pos, time }) { return { pos, est: time }; }
+const districts = things.filter((t) => t.kind === "district");
 const byId = new Map(things.map((t) => [t.id, t]));
 const labels = data.labels.map(([text, x, y], rank) => ({ text, rank, alpha: 0, pos: at(x, y).pos }));
 const homes = data.dests.map((d) => ({ name: d.name.replace(" St Pancras", ""), pos: at(d.x, d.y).pos }));
+
+// Inside somebody else's frame a page may not start a download or open the
+// share sheet, and its address is not the one in the address bar.
+const framed = window.self !== window.top;
+const asOf = new Date(`${data.built_from.toSorted()[0].slice(0, 10)}T12:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+document.querySelectorAll(".as-of").forEach((e) => { e.textContent = asOf; });
 
 const minuteish = (v) => (v >= 0.95 && v < 1.05 ? "a minute" : `${v} minutes`);
 const timeOf = (p, k) => (p.kind === "district" ? p.t[k] : p.est[k]);
@@ -51,6 +60,9 @@ const S = {
   weights: stateWeights(0, 0),
   motion: rest(0, 0),
   follow: [],
+  mine: null,    // the place somebody asked about; it is followed with its rival
+  grow: {},      // how far a followed place's line has been drawn, 1 if absent
+  say: null,     // words that stand in for the usual ones while something plays
   demo: [],      // places the opening points at; they are not "followed"
   anim: null,
   tour: 0,
@@ -130,7 +142,7 @@ function shot(m, v, more = {}) {
     crest: { at: (1.7 * t - 0.25) / 0.7, high: flying ? (m.quiet ? 0.5 : 1) : 0 },
     style: { ...styleFor(scale), type: v.type }, theme: PAPERS[who.paper], inked: 2,
     station: homes.map((p, i) => ({ ...p, w: colour[i] })),
-    follow: [...who.follow.map((id) => ({ ...byId.get(id) })), ...who.demo.map((d) => ({ ...byId.get(d.id), grow: d.grow, loud: true }))]
+    follow: [...who.follow.map((id) => ({ ...byId.get(id), grow: who.grow?.[id] ?? 1 })), ...who.demo.map((d) => ({ ...byId.get(d.id), grow: d.grow, loud: true }))]
       .map((p) => ({ ...p, caption: progress(m, reached(m, p.pos)) * (m.foldTo - m.foldFrom) + m.foldFrom > 0.5 ? mins(timeOf(p, m.k)) : miles(away(p, m.k)) })),
     ...more,
   };
@@ -260,6 +272,7 @@ function launch(a) {
 
 function go({ dest = S.anim?.to.dest ?? S.dest, fold = S.anim?.to.fold ?? S.fold, ms, done } = {}) {
   const was = S.anim, to = { dest, fold };
+  if (S.mine && dest !== S.dest) S.follow = pairOf(S.mine, dest);
   S.dest = dest;
   if (calm.matches || ms === 0) {
     S.anim = null;
@@ -298,9 +311,9 @@ function reflect() {
 const short = (k) => data.dests[k].name.replace(" St Pancras", "");
 function words() {
   const target = S.anim?.to.fold ?? S.fold, k = S.dest, name = short(k);
-  $("lede").textContent = target > 0.5
-    ? `Distance is now time. Each place sits as far from ${name} as it takes to get there, door to desk, for nine on a Monday.`
-    : `The map you know. Red ground is a short journey from ${name}, green a long one, whatever the distance.`;
+  $("lede").textContent = S.say ?? (target > 0.5
+    ? `Distance is now time. Each place sits as far from ${name} as the journey in takes, door to station, by nine on a Monday.`
+    : `The map you know. Red ground is a short journey from ${name}, green a long one, whatever the distance.`);
   $("go").textContent = target > 0.5 ? "Put it back in miles" : "Redraw it in minutes";
   $("go").setAttribute("aria-pressed", target > 0.5);
   document.querySelector(`#dests input[value="${k}"]`).checked = true;
@@ -313,13 +326,25 @@ function words() {
   table();
   const h = new URLSearchParams({ from: data.dests[k].id });
   if (target > 0.5) h.set("in", "minutes");
-  if (S.follow.length) h.set("follow", S.follow.join("~"));
+  if (S.mine) h.set("me", S.mine);
+  else if (S.follow.length) h.set("follow", S.follow.join("~"));
   if (S.paper === "night") h.set("paper", "night");
-  if (!S.quiet) history.replaceState(null, "", `#${h}`);
+  if (!S.quiet && !framed) try { history.replaceState(null, "", `#${h}`); } catch { /* no address to keep */ }
 }
 
 function reading() {
   const el = $("reading"), k = S.dest;
+  $("after").hidden = !S.mine || !!S.say;
+  if (S.mine) {
+    const p = byId.get(S.mine), d = duelOf(p, k), b = document.createElement("b"), s = document.createElement("span");
+    b.textContent = S.say ? p.name : `${p.name}, ${p.kind === "station" ? "about " : ""}${mins(d.mine)}`;
+    s.textContent = S.say ?? `${boast(p, d, short(k))}`;
+    el.replaceChildren(b, s);
+    const spot = drawnAt(p, k);
+    $("detail").textContent = [d.other && `${miles(d.km)} on the ground.`, p.kind === "station" && "Time read from the surface around it.", tally(p, d), verdict(timeOf(p, k), p.drawn?.[k] ?? spot, spot)].filter(Boolean).join(" ");
+    $("plate").classList.add("following");
+    return;
+  }
   el.replaceChildren();
   $("plate").classList.toggle("following", S.follow.length > 0);
   if (!S.follow.length) return;
@@ -329,7 +354,7 @@ function reading() {
     const t = timeOf(p, k), spot = drawnAt(p, k);
     const how = p.kind === "district" ? "" : ", read from the surface around it";
     const err = verdict(t, p.drawn?.[k] ?? spot, spot);
-    s.textContent = `${miles(away(p, k))} from ${short(k)}, ${mins(t)} door to desk${how}. ${err}`;
+    s.textContent = `${miles(away(p, k))} from ${short(k)}, ${mins(t)} door to station${how}. ${err}`;
     s.style.cssText = "display:block;margin-bottom:10px";
     el.append(b, s);
   }
@@ -340,8 +365,13 @@ function reading() {
   el.append(x);
 }
 
-function follow(ids) {
+const duelOf = (p, k) => duel(p, districts, { km: (q) => away(q, k), t: (q) => timeOf(q, k), drawn: (q) => q.drawn?.[k] ?? drawnAt(q, k) });
+const pairOf = (id, k) => [id, duelOf(byId.get(id), k).other?.id].filter(Boolean);
+const ask = (id) => follow(pairOf(id, S.dest), id);
+
+function follow(ids, mine = null) {
   S.follow = ids;
+  S.mine = mine;
   if (S.anim?.goals && !S.anim.closing) S.anim.goals = plan(S.anim.motion);
   words();
   invalidate();
@@ -355,7 +385,7 @@ function table() {
     const tr = document.createElement("tr"), name = document.createElement("td"), b = document.createElement("button");
     b.type = "button";
     b.textContent = `${p.name}, ${p.code}`;
-    b.onclick = () => { follow([p.id]); show(); };
+    b.onclick = () => yours(byId.get(p.id));
     name.append(b);
     const cells = [`${miles(away(byId.get(p.id), k))}`, `${p.t[k]} min`, `${Math.round(p.drawn[k])} min`].map((t) => {
       const td = document.createElement("td");
@@ -370,7 +400,13 @@ document.querySelector(".table details").addEventListener("toggle", table);
 
 // ---------- controls ----------
 
-const stopTour = () => { S.tour++; endOpening(); };
+const stopTour = () => {
+  S.tour++;
+  S.grow = {};
+  if (S.say) { S.say = null; words(); }
+  endOpening();
+};
+$("let-go").onclick = () => { stopTour(); follow([]); $("map").focus({ preventScroll: true }); };
 $("go").onclick = () => { stopTour(); go({ fold: (S.anim?.to.fold ?? S.fold) > 0.5 ? 0 : 1 }); };
 $("controls").onsubmit = (e) => e.preventDefault();
 $("fold").oninput = (e) => {
@@ -415,7 +451,7 @@ function list() {
   }));
   if (!found.length && q.value.trim()) {
     const li = document.createElement("li");
-    li.textContent = "No place by that name on this sheet";
+    li.textContent = "Not on this sheet, which runs from Hendon to Eltham";
     hits.append(li);
   }
   hits.hidden = !q.value.trim();
@@ -432,9 +468,37 @@ function choose(p) {
   q.value = "";
   hits.hidden = true;
   mark();
-  follow([p.id]);
-  if (innerWidth <= 900) { q.blur(); show(); }
+  if (innerWidth <= 900) q.blur();
+  yours(p);
 }
+
+// Somebody's own place, told the way the opening tells it: where it is, then
+// who beats it once the sheet is pulled.
+async function yours(p) {
+  stopTour();
+  const run = S.tour, k = S.dest, d = duelOf(p, k), over = () => S.tour !== run;
+  show();
+  if (calm.matches) { ask(p.id); go({ fold: 1 }); return; }
+  follow([]);
+  if (S.fold > 0.01 || S.anim) await arrive({ fold: 0, ms: 1100 });
+  if (over()) return;
+  S.grow = Object.fromEntries(pairOf(p.id, k).map((id) => [id, 0]));
+  const near = d.other && (d.beaten ? p : d.other), far = d.other && (d.beaten ? d.other : p);
+  S.say = d.other ? `On the ground ${near.name} is closer: ${miles(away(near, k))} from ${short(k)}, against ${miles(away(far, k))} from ${far.name}. Now in minutes…` : `${miles(d.km)} from ${short(k)} on the ground. Now in minutes…`;
+  ask(p.id);
+  await ease(1000, (t) => {
+    if (over()) return false;
+    S.follow.forEach((id, i) => { S.grow[id] = smooth(Math.min(Math.max(t * 1.35 - i * 0.35, 0), 1)); });
+  });
+  await wait(1500);
+  if (over()) return;
+  S.grow = {};
+  await arrive({ fold: 1 });
+  if (over()) return;
+  S.say = null;
+  words();
+}
+const smooth = (t) => t * t * (3 - 2 * t);
 q.oninput = list;
 q.onblur = () => { hits.hidden = true; mark(); };
 q.onkeydown = (e) => {
@@ -465,7 +529,8 @@ $("map").onclick = (e) => {
     if (d < bd) { bd = d; best = p; }
   }
   stopTour();
-  follow(best ? [best.id] : []);
+  if (best) ask(best.id);
+  else follow([]);
 };
 $("map").onkeydown = (e) => {
   const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -481,11 +546,11 @@ $("map").onkeydown = (e) => {
       const across = Math.abs((x - hx) * dir[1]) + Math.abs((y - hy) * dir[0]);
       if (along > 3 && across < along * 1.5 && along + 2 * across < bd) { bd = along + 2 * across; best = p; }
     }
-    if (best) follow([best.id]);
+    if (best) ask(best.id);
   } else if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
     $("go").click();
-  } else if (e.key === "Escape") follow([]);
+  } else if (e.key === "Escape") { stopTour(); follow([]); }
 };
 
 // ---------- the four finds ----------
@@ -565,7 +630,7 @@ function print(v, m, more) {
   }
   return { picture: press.c, f };
 }
-const { poster, clip } = sharing({ data, S, print, windowOn, rest, short, minuteish, labels, plan: (m, v) => rehearse(octx, (j) => shot({ ...m, clock: j / (STEPS - 1) }, v), STEPS), goalAt });
+const { poster, clip, card } = sharing({ data, asOf, S, print, windowOn, rest, short, minuteish, labels, plan: (m, v) => rehearse(octx, (j) => shot({ ...m, clock: j / (STEPS - 1) }, v), STEPS), goalAt });
 
 // A poster-sized picture is a lot for a phone to hold on to.
 const release = () => { if (press) press.c.width = press.c.height = 1; };
@@ -597,22 +662,51 @@ function save(url, name) {
   a.click();
 }
 
-$("poster").onclick = async () => {
-  const b = $("poster"), note = $("poster-note");
+// A finished picture is shown, not just saved: where a page may not start a
+// download, press and hold (or right-click) still works on a picture.
+const box = $("keep"), kept = { url: null };
+const touch = matchMedia("(pointer: coarse)").matches;
+async function keep(b, make, name, words) {
   b.disabled = true;
-  note.textContent = "Printing…";
   await wait(30);
-  const blob = await new Promise((r) => poster().toBlob(r, "image/png")).catch(() => null);
+  const blob = await new Promise((r) => make().toBlob(r, "image/png")).catch(() => null);
   release();
   b.disabled = false;
-  if (!blob) {
-    note.textContent = "This browser could not make an image that large.";
-    return;
+  if (!blob) return false;
+  if (kept.url) URL.revokeObjectURL(kept.url);
+  Object.assign(kept, { url: URL.createObjectURL(blob), blob, name, words, file: new File([blob], name, { type: "image/png" }) });
+  $("keep-img").src = kept.url;
+  $("keep-img").alt = words;
+  $("keep-save").hidden = framed;
+  $("keep-share").hidden = framed || !navigator.canShare?.({ files: [kept.file] });
+  $("keep-copy").hidden = !globalThis.ClipboardItem || !navigator.clipboard?.write;
+  $("keep-note").textContent = touch ? "Press and hold the picture to save or send it." : "Right-click the picture to save or copy it.";
+  box.showModal();
+  return true;
+}
+$("keep-save").onclick = () => save(kept.url, kept.name);
+$("keep-share").onclick = () => navigator.share({ files: [kept.file], text: kept.words }).catch((e) => {
+  if (e.name !== "AbortError") $("keep-note").textContent = "Sharing did not work here. Save the picture instead.";
+});
+$("keep-copy").onclick = async () => {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": kept.blob })]);
+    $("keep-note").textContent = "Copied. Paste it into a message.";
+  } catch {
+    $("keep-note").textContent = `Copying is not allowed here. ${touch ? "Press and hold" : "Right-click"} the picture instead.`;
   }
-  const url = URL.createObjectURL(blob);
-  save(url, named("png"));
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-  note.textContent = `Saved, ${(blob.size / 1e6).toFixed(1)} MB.`;
+};
+$("keep-close").onclick = () => box.close();
+box.onclick = (e) => { if (e.target === box) box.close(); };
+
+$("picture").onclick = () => {
+  const p = byId.get(S.mine), words = boast(p, duelOf(p, S.dest), short(S.dest));
+  keep($("picture"), () => card(words), `london-in-minutes-${p.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`, words);
+};
+$("poster").onclick = async () => {
+  $("poster-note").textContent = "Printing…";
+  const ok = await keep($("poster"), poster, named("png"), `London in ${S.fold > 0.5 ? "minutes" : "miles"}, measured from ${short(S.dest)}`);
+  $("poster-note").textContent = ok ? "" : "This browser could not make an image that large.";
 };
 
 let filmUrl = null;
@@ -631,12 +725,13 @@ $("clip").onclick = async () => {
     out.querySelector("video").src = filmUrl;
     out.hidden = false;
     $("film-save").onclick = () => save(filmUrl, file.name);
-    $("film-share").hidden = !navigator.canShare?.({ files: [file] });
+    $("film-save").hidden = framed;
+    $("film-share").hidden = framed || !navigator.canShare?.({ files: [file] });
     $("film-share").onclick = () => navigator.share({ files: [file], title: "London in minutes" }).catch((e) => {
       if (e.name !== "AbortError") note.textContent = "Sharing did not work here. Save the film instead."; // AbortError: they closed the sheet
     });
-    note.textContent = `Ready, ${(clipFrames / 30).toFixed(0)} seconds, ${(blob.size / 1e6).toFixed(1)} MB. It loops.`;
-    $("film-save").focus({ preventScroll: true });
+    note.textContent = `Ready, ${(clipFrames / 30).toFixed(0)} seconds, ${(blob.size / 1e6).toFixed(1)} MB. It loops.${framed ? ` ${touch ? "Press and hold" : "Right-click"} the film to save it.` : ""}`;
+    if (!framed) $("film-save").focus({ preventScroll: true });
   } catch (e) {
     console.warn(e);
     note.textContent = "This browser cannot make a film. The poster still works.";
@@ -671,6 +766,9 @@ async function opening() {
   let live = true;
   S.quiet = true;
   S.inked = 0;
+  const [far, near] = pair.places.map((id) => byId.get(id)), name = short(pair.dest);
+  const say = (t) => { if (live) { S.say = t; $("lede").textContent = t; } };
+  say("This is the London you know.");
   body.classList.add("opening");
   const stop = () => {
     if (!live) return;
@@ -678,6 +776,7 @@ async function opening() {
     handOver = null;
     S.inked = 2;
     S.demo = [];
+    S.say = null;
     S.quiet = false;
     body.classList.remove("opening");
     for (const e of ["pointerdown", "keydown", "wheel"]) removeEventListener(e, stop, true);
@@ -686,14 +785,15 @@ async function opening() {
   };
   handOver = stop;
   for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, stop, { capture: true, passive: true });
-  const smooth = (t) => t * t * (3 - 2 * t);
-  await ease(1700, (t) => { if (!live) return false; S.inked = 1.5 * smooth(t); });
+  await ease(1500, (t) => { if (!live) return false; S.inked = 1.5 * smooth(t); });
   if (!live) return;
   S.inked = 2;
+  say(`${far.name} is twice as far from ${name} as ${near.name} is.`);
   S.demo = pair.places.map((id) => ({ id, grow: 0 }));
   await ease(900, (t) => { if (!live) return false; S.demo.forEach((d, i) => { d.grow = smooth(Math.min(Math.max(t * 1.35 - i * 0.35, 0), 1)); }); });
-  await wait(900);
+  await wait(1500);
   if (!live) return;
+  say(`But the journey from ${far.name} is ${mins(near.t[pair.dest] - far.t[pair.dest])} shorter. So pull the map until distance is time.`);
   const landed = arrive({ dest: pair.dest, fold: 1 });
   body.classList.remove("opening");
   await landed;
@@ -702,13 +802,14 @@ async function opening() {
   await ease(500, (t) => { if (!live) return false; S.demo.forEach((d) => { d.grow = 1 - smooth(t); }); });
   if (!live) return;
   stop();
-  $("go").classList.add("yours");
+  document.querySelector(".find").classList.add("yours");
 }
 
 // ---------- start ----------
 
 const start = Math.max(0, data.dests.findIndex((d) => d.id === h.get("from")));
 S.follow = (h.get("follow") ?? "").split("~").filter((id) => byId.has(id)).slice(0, 2);
+if (byId.has(h.get("me"))) { S.mine = h.get("me"); S.follow = pairOf(S.mine, start); }
 const curtain = !location.hash && !calm.matches;
 S.quiet = curtain;
 layout();
@@ -717,5 +818,7 @@ go({ dest: start, fold: h.get("in") === "minutes" ? 1 : 0, ms: 0 });
 if (curtain) opening();
 new ResizeObserver(() => { layout(); }).observe($("map"));
 document.fonts.ready.then(() => { forgetWidths(); warm(); invalidate(); });
-canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
-window.unfold = { S, go, follow, poster, clip, setPaper, view: () => view };
+// A phone may take the graphics chip away from a page in the background.
+canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); draw = () => {}; press = null; });
+canvas.addEventListener("webglcontextrestored", () => { draw = createRenderer(canvas, scene); invalidate(); });
+window.unfold = { S, go, ask, places: districts, follow, poster, clip, card, yours, setPaper, view: () => view };

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PAPERS, REACH, Sheet, blend, cover, describe, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, turnsBack, verdict, waveFor, weightsAt } from "../unfold/core.js";
+import { PAPERS, REACH, Sheet, blend, boast, cover, describe, duel, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, tally, turnsBack, verdict, waveFor, weightsAt } from "../unfold/core.js";
 
 const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
 const sheet = new Sheet(data);
@@ -256,4 +256,38 @@ test("a film far over its bitrate is refused, not offered", async () => {
   try {
     await assert.rejects(film({ canvas: { width: 64, height: 64 }, frames: 30, fps: 30, draw() {}, tell() {} }), /no recorder/);
   } finally { [globalThis.VideoEncoder, globalThis.VideoFrame] = keep; }
+});
+
+test("a full postcode finds its district, or its sector where that is listed", () => {
+  const code = (q) => search(data.places, q).map((p) => p.code);
+  assert.deepEqual(code("SE15 4AB"), ["SE15"]);
+  assert.deepEqual(code("se154ab"), ["SE15"]);
+  assert.deepEqual(code("SW9 8"), ["SW9"]);
+  assert.ok(data.places.some((p) => p.code === "N8 7"));
+  assert.deepEqual(code("N8 7QT"), ["N8 7"]);
+  assert.deepEqual(code("CR0 1AA"), []);
+});
+
+test("everything said about a looked-up place is true in the original data", () => {
+  let told = 0;
+  data.dests.forEach((home, k) => {
+    const source = JSON.parse(readFileSync(new URL(`../data/${home.id}.json`, import.meta.url))).districts;
+    const km = (p) => Math.hypot(p.cx - home.x, p.cy - home.y), t = (p) => source[p.id][0];
+    for (const p of data.places) {
+      const d = duel(p, data.places, { km, t: (q) => q.t[k], drawn: (q) => q.drawn[k] });
+      const others = data.places.filter((q) => q !== p && q.n >= 2);
+      assert.equal(d.mine, t(p));
+      assert.equal(d.quicker, others.filter((q) => km(q) > km(p) && t(p) - t(q) >= 3).length);
+      assert.equal(d.slower, others.filter((q) => km(q) < km(p) && t(q) - t(p) >= 3).length);
+      if (!d.other) { assert.match(boast(p, d, "X"), /the journey takes \d+ minutes/); continue; }
+      told++;
+      const [far, near] = d.beaten ? [d.other, p] : [p, d.other];
+      assert.ok(km(far) > km(near) * 1.1 && t(near) - t(far) === d.gap && d.gap >= 3);
+      assert.notEqual(far.name, near.name);
+      assert.ok(far.drawn[k] < near.drawn[k]);
+      assert.ok(boast(p, d, "X").startsWith(`${far.name} is `) && boast(p, d, "X").endsWith(`gets to X ${d.gap} minutes sooner.`));
+      assert.match(tally(p, d), /\d+ (closer )?district/);
+    }
+  });
+  assert.ok(told > 400, `only ${told} of ${data.places.length * 4} have a rival`);
 });

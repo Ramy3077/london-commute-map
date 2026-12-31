@@ -191,6 +191,8 @@ function arrange(ctx, f) {
     }
     boxes.push({ x: c.bx, y: c.by, w: c.w, h: c.h, held: true });
   }
+  // No name may be printed under a marker.
+  for (const c of claim) if (c.grow > 0) boxes.push({ x: c.x - 8 * unit, y: c.y - 8 * unit, w: 16 * unit, h: 16 * unit, held: true });
 
   const items = labels.map((l) => {
     const [x, y] = to(at(l.pos)), { text, px, font, track } = setting(l, size);
