@@ -8,7 +8,7 @@
 #     "shapely>=2.0",
 # ]
 # ///
-"""Build data.js for the London commute map.
+"""Build data/ for the London commute map.
 
 Run:
     export TFL_APP_KEY=...   # required
@@ -233,6 +233,13 @@ def fetch_all_transit(dest, tdir, cells_ll):
 
 # ---------- Nominatim reverse geocoding ----------
 
+def outcode(postcode):
+    """District part of a postcode: "E4 9AB" -> "E4", "EC1A 1BB" -> "EC1A".
+    Nominatim gives a full postcode, a sector ("E4 9") or just the district."""
+    m = re.match(r"([A-Z]{1,2}\d[A-Z\d]?)(\s.*|\d[A-Z]{2})?$", postcode.strip().upper())
+    return m.group(1) if m else ""
+
+
 def fetch_geocodes(cells_ll):
     missing = [c for c in cells_ll if not (CACHE / "geocode" / f"{c[0]}.json").exists()]
     log(f"Geocodes: {len(cells_ll) - len(missing)} cached, {len(missing)} to fetch")
@@ -246,10 +253,7 @@ def fetch_geocodes(cells_ll):
         code, name = "", ""
         if r.status_code == 200:
             addr = r.json().get("address", {})
-            pc = addr.get("postcode", "")
-            m = re.match(r"([A-Z]{1,2}\d{1,2})", pc.replace(" ", ""))
-            if m:
-                code = m.group(1)
+            code = outcode(addr.get("postcode", ""))
             name = (
                 addr.get("suburb")
                 or addr.get("neighbourhood")
@@ -518,6 +522,23 @@ def fetch_boundaries(codes):
     return out
 
 
+STRAY_KM = 0.3      # further than this from the outline is more than an untidy edge
+STRAY_SHARE = 0.25  # from this share of a district's points, the page says so
+
+
+def stray_points(points, outline):
+    """[strays, total] if enough of a district's sample points ([lat, lng]) lie
+    well outside its outline, else None. The geocoder and the outlines are
+    separate sources, so this says they disagree, not which one is right."""
+    k = math.cos(math.radians(51.5))   # degrees of longitude are shorter
+    shape_ = unary_union([
+        SPolygon([(lng * k, lat) for lat, lng in poly[0]],
+                 [[(lng * k, lat) for lat, lng in h] for h in poly[1:]]).buffer(0)
+        for poly in outline])
+    strays = sum(shape_.distance(Point(lng * k, lat)) * 111.2 > STRAY_KM for lat, lng in points)
+    return [strays, len(points)] if strays >= STRAY_SHARE * len(points) else None
+
+
 # ---------- main pipeline ----------
 
 def write_json(path, obj):
@@ -626,6 +647,10 @@ def main():
     }
     log("Fetching district boundaries...")
     boundaries = fetch_boundaries(list(base_districts))
+    for code, outline in boundaries.items():
+        stray = stray_points([h3.cell_to_latlng(h) for h in stats[code]["ids"]], outline)
+        if stray:
+            base_districts[code]["stray"] = stray
     clip = clip_region(boundaries, base_districts)
     write_json(DATA_DIR / "base.json", {
         "levels": LEVELS,

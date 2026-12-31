@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>London Commute Map</title>
-<meta name="description" content="How long door-to-desk commutes to a London station take, for several destinations, with a direct-only view for single-seat rides. Powered by TfL Open Data.">
+<meta name="description" content="How long door-to-desk commutes to a London station take, for several destinations, and where two or three people with different commutes could live together. Powered by TfL Open Data.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230b6fb8%27/%3E%3Ctext x=%2716%27 y=%2724%27 font-size=%2722%27 text-anchor=%27middle%27 fill=%27white%27%3E%E2%98%85%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="preconnect" href="https://tile.openstreetmap.org" crossorigin>
@@ -14,37 +14,50 @@
 (function () {
   var f = function (u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); }); };
   var want = ""; try { want = location.hash.slice(1) || localStorage.getItem("dest") || ""; } catch (e) {}
-  if (!/^[a-z-]+$/.test(want)) want = "liverpool-street";
+  var shared = /^shared=([a-z0-9:,-]+)/.exec(want);
+  var ids = shared ? shared[1].split(",").slice(0, 3).map(function (p) { return p.split(":")[0]; }).filter(Boolean) : [want];
+  if (!shared && !/^[a-z-]+$/.test(want)) ids = ["liverpool-street"];
   var E = window.__early = { base: f("data/base.json"), manifest: f("data/destinations.json"), dest: {} };
-  E.dest[want] = f("data/" + want + ".json");
-  E.base.catch(function () {}); E.manifest.catch(function () {}); E.dest[want].catch(function () {});
+  ids.forEach(function (id) { E.dest[id] = f("data/" + id + ".json"); E.dest[id].catch(function () {}); });
+  E.base.catch(function () {}); E.manifest.catch(function () {});
 })();
 </script>
+<link rel="modulepreload" href="shared.js">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --line: #e2e6ec; --text: #16202b; --dim: #5d6b7a;
     --accent: #0b6fb8; --accent-soft: #e6f2fb; --accent-ink: #ffffff;
-    --b1: #00a88f; --b2: #2f9fe0; --b3: #6f7ce8; --b4: #a35cc4; --b5: #c44b8f;
+    --p0: #1f6fd1; --p1: #d9480f; --p2: #0f8a5f; --track: #edf0f4;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0f1419; --panel: #161c23; --line: #28313b; --text: #e8edf2; --dim: #9aa7b5;
       --accent: #5bb6f0; --accent-soft: #1b2b3a; --accent-ink: #06202e;
+      --p0: #3987e5; --p1: #d95926; --p2: #199e70; --track: #242d37;
     }
   }
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; background: var(--bg); }
   body { font: 14px/1.5 -apple-system, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text); }
 
-  .app { display: grid; grid-template-columns: 1fr 380px; height: 100vh; height: 100dvh; }
-  #map { background: #e9edf1; min-height: 0; }
-  .side { background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; min-height: 0; }
+  button, select, input, a { touch-action: manipulation; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .skip { position: fixed; left: 12px; top: -60px; z-index: 2000; background: var(--accent); color: var(--accent-ink); padding: 10px 16px; border-radius: 8px; font-weight: 600; }
+  .skip:focus { top: 12px; }
+
+  .app { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100vh; height: 100dvh; }
+  .mapwrap { position: relative; min-width: 0; min-height: 0; }
+  #map { background: #e9edf1; height: 100%; }
+  #map:focus-visible { outline-offset: -3px; }
+  .side { position: relative; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; min-height: 0; }
   .pad { padding: 16px; }
 
   header h1 { font-size: 18px; letter-spacing: -.01em; }
   header .sub { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
+  header .also { display: inline-block; color: var(--accent); font-size: 12.5px; padding: 4px 0; }
 
   .intro { margin-top: 12px; background: var(--accent-soft); border-radius: 10px; padding: 12px 14px; font-size: 13px; }
   .intro p + p { margin-top: 6px; }
@@ -56,14 +69,22 @@
   .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 14px; }
   .seg button { flex: 1; padding: 9px 6px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 13px; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--line); }
+  .seg button { transition: background-color .15s, color .15s; }
+  .seg button:focus-visible { outline-offset: -3px; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   .hint { color: var(--dim); font-size: 12px; margin-top: 6px; }
 
-  .legend { display: flex; gap: 2px; margin-top: 8px; }
-  .legend div { flex: 1; height: 12px; }
-  .legend div:first-child { border-radius: 6px 0 0 6px; } .legend div:last-child { border-radius: 0 6px 6px 0; }
+  /* The key sits on the map, on the map's own light grey, at the same opacity
+     as the shading, so a swatch looks like the area it stands for. */
+  .key { position: absolute; z-index: 600; left: 12px; bottom: 24px; width: 316px; max-width: calc(100% - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px 8px; box-shadow: 0 2px 12px rgba(0,0,0,.14); }
+  .key b { display: block; font-size: 12px; font-weight: 600; }
+  .key .legend { display: flex; gap: 2px; margin-top: 6px; }
+  .key .legend div { flex: 1; height: 12px; background: #e3e5e7; overflow: hidden; }
+  .key .legend i { display: block; height: 100%; }
+  .key .legend div:first-child { border-radius: 6px 0 0 6px; } .key .legend div:last-child { border-radius: 0 6px 6px 0; }
   .legend-labels { display: flex; gap: 2px; color: var(--dim); font-size: 11.5px; margin-top: 3px; }
   .legend-labels span { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
+  .key small { display: block; color: var(--dim); font-size: 11.5px; line-height: 1.4; margin-top: 4px; }
   .dest { display: block; margin-top: 12px; font-size: 12px; color: var(--dim); }
   .dest select { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
   .dest select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -74,15 +95,14 @@
   .skel i + i { margin-top: 9px; width: 55%; }
   .loading-msg { color: var(--dim); font-size: 12.5px; margin-bottom: 8px; }
   @keyframes shimmer { to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .skel i { animation: none; } }
+  
   .err { color: #b42318; font-size: 13px; margin-top: 12px; }
-  .legend-title { font-size: 12px; color: var(--dim); margin-top: 16px; }
   .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--dim); }
   .check input { width: 16px; height: 16px; accent-color: var(--accent); }
 
   h2 { font-size: 13px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin: 20px 0 8px; }
   .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; transition: border-color .15s; }
-  .card:hover, .card:focus-visible { border-color: var(--accent); outline: none; }
+  .card:hover, .card:focus-within { border-color: var(--accent); }
   .card.dim { opacity: .5; }
   .card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .card .name { font-weight: 600; }
@@ -105,26 +125,61 @@
   .leaflet-tooltip.tip { background: var(--panel); color: var(--text); border: 1px solid var(--line); font: 12px/1.5 -apple-system, "Segoe UI", sans-serif; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
   .leaflet-tile-pane { filter: grayscale(1) brightness(1.12) contrast(.75); }
   .leaflet-interactive:focus { outline: none; }
+  .leaflet-shade-pane { opacity: .68; }
+  .leaflet-shade-pane path { transition: fill .35s ease, fill-opacity .35s ease; }
+  .leaflet-overlay-pane path { transition: stroke .12s, fill-opacity .35s ease; }
+  .leaflet-bands-pane.swap { animation: fade .35s ease; }
+  @keyframes fade { from { opacity: 0; } }
   .dest-star { font-size: 26px; color: #0f172a; text-shadow: 0 0 5px #fff, 0 0 12px #fff; }
 
+  .grab { display: none; }
   @media (max-width: 760px) {
-    .app { grid-template-columns: 1fr; grid-template-rows: 46dvh 1fr; }
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 44dvh minmax(0, 1fr); transition: grid-template-rows .25s ease; }
+    .app.tall { grid-template-rows: 0dvh minmax(0, 1fr); }
+    .app.tall .key { visibility: hidden; }
     .side { border-left: 0; border-top: 1px solid var(--line); }
-    .pad { padding: 14px 16px; }
+    .pad { padding: 12px 16px; }
+    .grab { display: block; position: sticky; top: 0; z-index: 5; width: 100%; min-height: 40px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .grab:focus-visible { outline-offset: -3px; }
+    .seg button { min-height: 44px; }
+    .dest select { min-height: 44px; font-size: 16px; }
+    .links a, header .also { padding: 8px 0; }
+    .key { left: 8px; right: 8px; bottom: 22px; width: auto; max-width: none; padding: 6px 10px; }
+    .key small { display: none; }
+    .leaflet-control-attribution { font-size: 9.5px; }
   }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+<a class="skip" href="#listTitle" id="skip">Skip to the list of districts</a>
+<div class="sr" role="status" id="live"></div>
 <div class="app">
-  <div id="map" role="application" aria-label="Map of commute times to the chosen London station"></div>
+  <div class="mapwrap">
+    <div id="map" role="application" aria-label="Map of commute times to the chosen London station"></div>
+    <div class="key" id="key" hidden>
+      <b id="legendTitle"></b>
+      <div class="legend" id="legend" aria-hidden="true"></div>
+      <div class="legend-labels" id="legendLabels"></div>
+      <small id="legendNote"></small>
+    </div>
+  </div>
   <div class="map-loading" id="mapLoading" role="status">Loading journey times…</div>
 
   <aside class="side">
+    <button class="grab" id="grab" aria-expanded="false">Go to the list</button>
     <div class="pad">
       <header>
         <h1>London Commute Map</h1>
         <div class="sub" id="ref">&nbsp;</div>
+        <a class="also" href="unfold.html">See London redrawn in minutes</a>
       </header>
+      <div class="seg" role="group" aria-label="Who is commuting">
+        <button id="btnSolo" aria-pressed="true">Just me</button>
+        <button id="btnShared" aria-pressed="false">Living together</button>
+      </div>
+
+      <div id="solo">
       <label class="dest" for="dest">Commute to
         <select id="dest" disabled><option>Loading...</option></select>
       </label>
@@ -135,6 +190,8 @@
         <p><b>Direct only</b> keeps just single-seat rides: one tube, rail or bus leg with no changes. Areas with no such ride drop off the map, which is a useful view when strikes or delays make changes risky.</p>
       </div>
       <button class="reopen" id="introOpen" hidden>What am I looking at?</button>
+      </div>
+      <div id="shared" hidden></div>
 
       <div class="seg" role="group" aria-label="Route type">
         <button id="btnAny" aria-pressed="true">All routes</button>
@@ -142,15 +199,11 @@
       </div>
       <div class="hint" id="routeHint">Fastest journey, changes allowed.</div>
 
-      <div class="legend-title">Minutes, door to desk</div>
-      <div class="legend" id="legend"></div>
-      <div class="legend-labels" id="legendLabels"></div>
-      <div class="hint">Areas beyond 70 minutes, and the river and parks, are left unshaded.</div>
-
       <label class="check"><input type="checkbox" id="showStations" checked> Stations (outline colour shows zone: dark 1, blue 2, grey 3+)</label>
 
-      <h2 id="listTitle">Districts, fastest first</h2>
-      <div id="cards" aria-live="polite"><p class="loading-msg">Loading journey times…</p><div class="skel"><i></i><i></i></div><div class="skel"><i></i><i></i></div><div class="skel"><i></i><i></i></div><div class="skel"><i></i><i></i></div></div>
+      <div id="compare"></div>
+      <h2 id="listTitle" tabindex="-1">Districts, fastest first</h2>
+      <div id="cards"><p class="loading-msg">Loading journey times…</p><div class="skel"><i></i><i></i></div><div class="skel"><i></i><i></i></div><div class="skel"><i></i><i></i></div><div class="skel"><i></i><i></i></div></div>
 
       <footer>
         <p>Journey times: <a href="https://tfl.gov.uk/info-for/open-data-users/" target="_blank" rel="noopener">Powered by TfL Open Data</a>, used under the Open Government Licence v3.0. Contains OS data &copy; Crown copyright and database rights. Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Postcode district outlines from <a href="https://github.com/missinglink/uk-postcode-polygons" target="_blank" rel="noopener">uk-postcode-polygons</a>.</p>
@@ -160,11 +213,14 @@
   </aside>
 </div>
 
-<script>
+<script type="module">
+import { areaCode, parseShared, strayText } from "./shared.js";
+
 // Viridis, reversed in meaning: yellow is the shortest commute, dark purple the longest.
 const BAND_COLORS = ["#fde725", "#5ec962", "#21918c", "#3b528b", "#440154"];
 const BAND_OPACITY = 0.6;
-const state = { route: "any", dest: null };
+const state = { mode: "solo", route: "any", dest: null };
+const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
 const $ = id => document.getElementById(id);
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -179,18 +235,19 @@ function showIntro(on) {
   $("intro").hidden = !on; $("introOpen").hidden = on;
   store.set("intro-hidden", on ? "0" : "1");
 }
-showIntro(store.get("intro-hidden") !== "1");
+if (store.get("intro-hidden") === "1" || isPhone()) { $("intro").hidden = true; $("introOpen").hidden = false; }
 $("introClose").onclick = () => showIntro(false);
 $("introOpen").onclick = () => showIntro(true);
 
 // ---------- map ----------
 const map = L.map("map", { zoomControl: false }).setView([51.52, -0.08], 11);
-L.control.zoom({ position: "bottomleft" }).addTo(map);
+L.control.zoom({ position: "topright" }).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | Powered by TfL Open Data',
   maxZoom: 19,
 }).addTo(map);
 map.createPane("bands").style.zIndex = 250;
+map.createPane("shade").style.zIndex = 250;
 
 let BASE = null, MANIFEST = [], cur = null, bands = null, starMarker = null;
 const destData = {};   // id -> loaded per-destination data
@@ -202,7 +259,7 @@ function bandGroup(kind) {
   cur.contours[kind].forEach((band, i) => {
     for (const [tier, k] of [["polys", 1], ["mid", 0.6], ["outer", 0.3]]) {
       for (const poly of band[tier] || []) {
-        L.polygon(poly, { pane: "bands", stroke: tier === "polys", weight: 0.6, color: "#ffffff", opacity: 0.55,
+        L.polygon(poly, { pane: "bands", stroke: tier === "polys", weight: 1, color: "#ffffff", opacity: 0.8,
           fillColor: BAND_COLORS[i], fillOpacity: BAND_OPACITY * k, interactive: false }).addTo(g);
       }
     }
@@ -219,29 +276,80 @@ const noDirect = d => state.route === "direct" && d.td == null;
 function style(d) {
   return { color: "#33415566", weight: 1, fillColor: "#eef2f6", fillOpacity: noDirect(d) ? 0.6 : 0 };
 }
+const areaOf = code => areaCode(code, code in BASE.boundaries);
 function searchLinks(d) {
+  const code = areaOf(d.code).district;
   const sr = "https://www.spareroom.co.uk/flatshare/search.pl?" + new URLSearchParams({
-    searchtype: "advanced", flatshare_type: "offered", location_type: "area", search: d.code, action: "search" });
-  const or = "https://www.openrent.co.uk/properties-to-rent/london?term=" + encodeURIComponent(d.code);
+    searchtype: "advanced", flatshare_type: "offered", location_type: "area", search: code, action: "search" });
+  const or = "https://www.openrent.co.uk/properties-to-rent/london?term=" + encodeURIComponent(code);
   return `<a href="${sr}" target="_blank" rel="noopener">SpareRoom</a><a href="${or}" target="_blank" rel="noopener">OpenRent</a>`;
 }
 function info(d) {
-  return `<b>${esc(d.name)} <span style="color:var(--dim)">(${esc(d.code)})</span></b><br>` +
+  return `<b>${esc(d.name)} <span style="color:var(--dim)">(${esc(areaOf(d.code).label)})</span></b><br>` +
     `Any route: <b>${d.ta != null ? d.ta + " min" : "n/a"}</b> &middot; ` +
     `Direct: <b>${d.td != null ? d.td + " min" : "no single-seat ride"}</b><br>` +
-    `Via ${d.via.length ? esc(d.via.join(", ")) : "n/a"}`;
+    `Via ${d.via.length ? esc(d.via.join(", ")) : "n/a"}` + (d.stray ? `<br>${strayText(d.stray)}` : "");
 }
+// What a district looks like and says depends on the mode. shared-ui.js swaps
+// in its own versions while it is active.
+const solo = {
+  style: code => style(districts[code]),
+  info: code => info(districts[code]),
+  popup: code => info(districts[code]) + `<div class="links">${searchLinks(districts[code])}</div>`,
+};
+let view = solo;
+const HOVER = { weight: 3, color: "#0ea5e9" };
 function buildDistrictLayers() {
-  for (const d of Object.values(BASE.districts)) {
-    const layer = L.polygon(geometry(d), style({ td: 0 }));
-    layer.on("mouseover", () => layer.setStyle({ weight: 2.5, color: "#0ea5e9" }));
-    layer.on("mouseout", () => layer.setStyle(style(districts[d.code])));
-    layer.on("click", () => layer.bindPopup(info(districts[d.code]) + `<div class="links">${searchLinks(districts[d.code])}</div>`).openPopup());
-    layer.bindTooltip(() => info(districts[d.code]), { className: "tip", sticky: true });
+  for (const { code } of Object.values(BASE.districts)) {
+    const layer = L.polygon(geometry(BASE.districts[code]), { color: "#33415566", weight: 1, fillOpacity: 0 });
+    layer.on("mouseover", () => layer.setStyle(HOVER));
+    layer.on("mouseout", () => layer.setStyle(view.style(code)));
+    layer.on("click", () => layer.bindPopup(view.popup(code)).openPopup());
+    layer.bindTooltip(() => view.info(code), { className: "tip", sticky: true });
     layer.addTo(map);
-    layers[d.code] = layer;
+    layers[code] = layer;
   }
 }
+const highlight = (code, on) => layers[code].setStyle(on ? HOVER : view.style(code));
+function zoomTo(code) {
+  const wasTall = app.classList.contains("tall");
+  setTall(false);
+  // A map that is still sliding open has no size to fit to yet.
+  setTimeout(() => {
+    map.invalidateSize({ pan: false });
+    map.fitBounds(layers[code].getBounds(), { maxZoom: 14, padding: [20, 20] });
+  }, wasTall ? 300 : 0);
+}
+
+// Up and down arrows (and Home, End) move between cards in either list.
+$("cards").addEventListener("keydown", ev => {
+  const stops = [...$("cards").querySelectorAll("[data-stop]")];
+  const card = ev.target.closest(".card");
+  const at = stops.findIndex(s => s === card || card?.contains(s));
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: stops.length - 1 }[ev.key];
+  if (at < 0 || to === undefined || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  ev.preventDefault();
+  stops[to]?.focus();
+});
+
+// ---------- phone layout ----------
+const app = document.querySelector(".app");
+function setTall(on) {
+  if (app.classList.contains("tall") === on) return;
+  app.classList.toggle("tall", on);
+  $("grab").setAttribute("aria-expanded", on);
+  $("grab").textContent = on ? "Show the map" : "Go to the list";
+}
+$("grab").onclick = () => {
+  const on = !app.classList.contains("tall");
+  setTall(on);
+  // The list starts below the controls, so go straight to it.
+  const side = document.querySelector(".side");
+  if (on) side.scrollTop = $("listTitle").offsetTop - $("grab").offsetHeight - 12;
+  else side.scrollTop = 0;
+};
+$("skip").onclick = ev => { ev.preventDefault(); $("listTitle").focus(); };
+new ResizeObserver(() => map.invalidateSize({ pan: false })).observe($("map"));
 
 // ---------- stations ----------
 const zoneColor = z => { const n = parseInt(String(z)); return n === 1 ? "#0f172a" : n === 2 ? "#2563eb" : "#94a3b8"; };
@@ -252,9 +360,15 @@ function buildStations() {
       .bindTooltip(`${esc(s.name)} · zone ${esc(s.zone || "?")}<br>${esc(s.lines.join(", "))}`, { className: "tip" })
       .addTo(stationLayer);
   }
-  stationLayer.addTo(map);
+  showStations();
 }
-$("showStations").onchange = e => e.target.checked ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
+// Shared mode starts with stations off, so 250 dots do not hide small districts.
+const stationsOn = { solo: true, shared: false };
+function showStations() {
+  const on = $("showStations").checked = stationsOn[state.mode];
+  on ? stationLayer.addTo(map) : map.removeLayer(stationLayer);
+}
+$("showStations").onchange = e => { stationsOn[state.mode] = e.target.checked; showStations(); };
 
 // ---------- ranked list ----------
 function renderCards() {
@@ -267,20 +381,16 @@ function renderCards() {
     const el = document.createElement("div");
     el.className = "card" + (noDirect(d) ? " dim" : "");
     el.tabIndex = 0;
+    el.dataset.stop = "";
     el.innerHTML =
-      `<div class="top"><span><span class="name">${esc(d.name)}</span><span class="code">${esc(d.code)}</span></span>` +
+      `<div class="top"><span><span class="name">${esc(d.name)}</span><span class="code">${esc(areaOf(d.code).label)}</span></span>` +
       `<span class="mins">${mins != null ? mins + " min" : "no direct"}</span></div>` +
       `<div class="meta">${direct ? "Any route " + (d.ta != null ? d.ta + " min" : "n/a") : "Direct " + (d.td != null ? d.td + " min" : "none")}</div>` +
-      `<div class="badges">${d.via.map(v => `<span class="badge">${esc(v)}</span>`).join("")}</div>` +
+      `<div class="badges">${d.via.map(v => `<span class="badge">${esc(v)}</span>`).join("")}${d.stray ? `<span class="badge warn">${strayText(d.stray)}</span>` : ""}</div>` +
       `<div class="links">${searchLinks(d)}</div>`;
-    const layer = layers[d.code];
-    el.onmouseenter = () => layer && layer.setStyle({ weight: 3, color: "#0ea5e9" });
-    el.onmouseleave = () => layer && layer.setStyle(style(d));
-    const zoom = ev => {
-      if (ev.target.tagName === "A" || !layer) return;
-      map.fitBounds(layer.getBounds(), { maxZoom: 14, padding: [20, 20] });
-      if (window.matchMedia("(max-width: 760px)").matches) $("map").scrollIntoView({ block: "nearest" });
-    };
+    el.onmouseenter = el.onfocus = () => highlight(d.code, true);
+    el.onmouseleave = el.onblur = () => highlight(d.code, false);
+    const zoom = ev => { if (ev.target.tagName !== "A") zoomTo(d.code); };
     el.onclick = zoom;
     el.onkeydown = ev => { if (ev.key === "Enter") zoom(ev); };
     box.appendChild(el);
@@ -289,43 +399,78 @@ function renderCards() {
 }
 
 // ---------- route toggle ----------
+function clearBands() {
+  if (bands) for (const k of ["any", "direct"]) if (bands[k]) map.removeLayer(bands[k]);
+}
 function applyRoute() {
   const r = state.route;
   $("btnAny").setAttribute("aria-pressed", r === "any");
   $("btnDirect").setAttribute("aria-pressed", r === "direct");
   $("routeHint").textContent = r === "any"
     ? "Fastest journey, changes allowed."
-    : "Single-seat rides only: one tube, rail or bus leg, walking at each end. Faded areas have none.";
-  for (const k of ["any", "direct"]) if (bands[k] && map.hasLayer(bands[k])) map.removeLayer(bands[k]);
+    : "Single-seat rides only: one tube, rail or bus leg, walking at each end. " + (state.mode === "shared" ? "Areas where someone has none are left out." : "Faded areas have none.");
+  if (state.mode === "shared") return shared.update();
+  if (!cur) return;   // nothing has loaded yet; showDest calls this again
+  clearBands();
   if (!bands[r]) bands[r] = bandGroup(r);
   bands[r].addTo(map);
-  for (const d of Object.values(districts)) layers[d.code].setStyle(style(d));
+  const pane = map.getPane("bands");
+  pane.classList.remove("swap"); void pane.offsetWidth; pane.classList.add("swap");
+  for (const code in districts) layers[code].setStyle(style(districts[code]));
   renderCards();
 }
 $("btnAny").onclick = () => { state.route = "any"; applyRoute(); };
 $("btnDirect").onclick = () => { state.route = "direct"; applyRoute(); };
 
 // ---------- destinations ----------
-function legend() {
+function setLegend({ title, colors, opacity, labels, note }) {
+  $("key").hidden = false;
+  $("legendTitle").textContent = title;
+  $("legend").innerHTML = colors.map(c => `<div><i style="background:${c};opacity:${opacity}"></i></div>`).join("");
+  $("legendLabels").innerHTML = labels.map(l => `<span>${esc(l)}</span>`).join("");
+  $("legendNote").textContent = note;
+}
+function soloLegend() {
   const lv = BASE.levels;
-  $("legend").innerHTML = BAND_COLORS.map(c => `<div style="background:${c}"></div>`).join("");
-  $("legendLabels").innerHTML = lv.slice(0, -1).map((lo, i) =>
-    `<span>${i === 0 ? "&lt;" + lv[1] : lo + "-" + lv[i + 1]}</span>`).join("");
+  setLegend({
+    title: "Minutes, door to desk", colors: BAND_COLORS, opacity: BAND_OPACITY,
+    labels: lv.slice(0, -1).map((lo, i) => i === 0 ? "<" + lv[1] : lo + "-" + lv[i + 1]),
+    note: "Areas beyond 70 minutes, and the river and parks, are left unshaded.",
+  });
 }
 function showLoading() {
   $("cards").innerHTML = '<p class="loading-msg">Loading journey times\u2026</p>' + '<div class="skel"><i></i><i></i></div>'.repeat(4);
 }
+async function loadDest(id) {
+  if (!destData[id]) {
+    E.dest[id] ||= fetchJSON(`data/${id}.json`);   // one request, however many ask
+    try { destData[id] = await E.dest[id]; } finally { delete E.dest[id]; }   // a failed one can be retried
+  }
+  return destData[id];
+}
+function fitLondon() {
+  const b = BASE.bbox;
+  map.fitBounds([[b.south + 0.015, b.west + 0.03], [b.north - 0.015, b.east - 0.03]],
+    { animate: false });
+  if (isPhone()) map.panBy([0, $("key").offsetHeight / 2], { animate: false });   // centre it above the key
+}
+const showRef = d => { $("ref").textContent = BASE.commute_ref + " · built " + d.built_at.slice(0, 10); };
+let request = 0;   // the latest showDest or showShared call wins
 async function showDest(id, first) {
+  const mine = ++request;
+  leaveShared();
   const meta = MANIFEST.find(m => m.id === id) || MANIFEST[0];
   $("dest").value = meta.id;
   if (!destData[meta.id] && !first) { showLoading(); $("mapLoading").hidden = false; }
   try {
-    if (!destData[meta.id]) destData[meta.id] = await (E.dest[meta.id] || fetchJSON(`data/${meta.id}.json`));
+    await loadDest(meta.id);
   } catch (e) {
+    if (mine !== request) return;
     $("mapLoading").hidden = true;
     $("cards").innerHTML = `<p class="err">Could not load data for ${esc(meta.name)}. Try again.</p>`;
     return;
   }
+  if (mine !== request) return;
   cur = destData[meta.id];
   state.dest = meta;
   try { history.replaceState(null, "", "#" + meta.id); } catch (e) {}
@@ -334,9 +479,9 @@ async function showDest(id, first) {
   districts = {};
   for (const [code, d] of Object.entries(BASE.districts)) {
     const t = cur.districts[code] || [null, null, 0, []];
-    districts[code] = { code, name: d.name, rings: d.rings, ta: t[0], td: t[1], via: t[3] };
+    districts[code] = { code, name: d.name, rings: d.rings, stray: d.stray, ta: t[0], td: t[1], via: t[3] };
   }
-  if (bands) for (const k of ["any", "direct"]) if (bands[k] && map.hasLayer(bands[k])) map.removeLayer(bands[k]);
+  clearBands();
   bands = { any: null, direct: null };
 
   if (starMarker) map.removeLayer(starMarker);
@@ -346,12 +491,64 @@ async function showDest(id, first) {
   }).addTo(map).bindTooltip(meta.name, { className: "tip" });
   map.getContainer().setAttribute("aria-label", "Map of commute times to " + meta.name);
 
-  $("ref").textContent = BASE.commute_ref + " · built " + cur.built_at.slice(0, 10);
+  showRef(cur);
   document.title = "London Commute Map: " + meta.name;
   applyRoute();
   $("mapLoading").hidden = true;
   if (!first) map.panTo([meta.lat, meta.lng]);
 }
+
+// ---------- shared mode ----------
+// The interface lives in shared-ui.js and is only fetched when first used.
+let shared = null;
+function setMode(mode) {
+  state.mode = mode;
+  $("btnSolo").setAttribute("aria-pressed", mode === "solo");
+  $("btnShared").setAttribute("aria-pressed", mode === "shared");
+  $("solo").hidden = mode !== "solo";
+  $("shared").hidden = mode !== "shared";
+  showStations();
+}
+function leaveShared() {
+  if (state.mode !== "shared") return;
+  shared?.leave();
+  view = solo;
+  setMode("solo");
+  soloLegend();
+}
+async function showShared(want) {
+  const mine = ++request;
+  $("mapLoading").hidden = false;
+  try {
+    if (!shared) {
+      const { createShared } = await import("./shared-ui.js");
+      shared ??= createShared({
+        L, map, BASE, MANIFEST, loadDest, setLegend, searchLinks, esc, highlight, zoomTo, geometry, areaOf, state,
+        ready: () => { $("mapLoading").hidden = true; },
+      });
+    }
+    await shared.load(want?.people);
+  } catch (e) {
+    if (mine !== request) return;
+    $("mapLoading").hidden = true;
+    $("cards").innerHTML = '<p class="err">Could not load the shared view. Check your connection and try again.</p>';
+    return;
+  }
+  if (mine !== request) return;
+  if (want) shared.state = want;   // only once its data is here
+  clearBands();
+  if (starMarker) map.removeLayer(starMarker);
+  map.closePopup();
+  view = shared.view;
+  setMode("shared");
+  if (want) state.route = want.route;
+  shared.enter();
+  showRef(destData[shared.state.people[0].id]);
+  applyRoute();
+  fitLondon();
+}
+$("btnShared").onclick = () => { if (state.mode !== "shared") showShared(); };
+$("btnSolo").onclick = () => { if (state.mode === "shared" || !cur) { map.closePopup(); showDest(state.dest?.id || store.get("dest")); } };
 
 (async function init() {
   try {
@@ -365,12 +562,18 @@ async function showDest(id, first) {
   sel.innerHTML = MANIFEST.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
   sel.disabled = false;
   sel.onchange = () => showDest(sel.value);
-  legend();
+  soloLegend();
   buildDistrictLayers();
   buildStations();
-  const want = location.hash.slice(1) || store.get("dest");
-  await showDest(MANIFEST.some(m => m.id === want) ? want : MANIFEST[0].id, true);
-  map.fitBounds([[BASE.bbox.south + 0.015, BASE.bbox.west + 0.03], [BASE.bbox.north - 0.015, BASE.bbox.east - 0.03]]);
+  const openHash = first => {
+    const joint = parseShared(location.hash, MANIFEST.map(m => m.id), Object.keys(BASE.districts));
+    if (joint) return showShared(joint);
+    const want = location.hash.slice(1) || store.get("dest");
+    return showDest(MANIFEST.some(m => m.id === want) ? want : MANIFEST[0].id, first);
+  };
+  addEventListener("hashchange", () => openHash(false));   // a link pasted into an open tab
+  await openHash(true);
+  fitLondon();
 })();
 </script>
 </body>
