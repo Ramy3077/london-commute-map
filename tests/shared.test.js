@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  areaCode, coverage, duration, explain, FAIR_SLACK, parseShared, rankAreas, score,
-  sharedHash, splitText, strayText, tradeText,
+  areaCode, coverage, duration, explain, FAIR_SLACK, isCentral, isTime, parseShared, rankAreas, score,
+  sharedHash, splitText, strayText, tradeText, tripTime,
 } from "../shared.js";
+import { DEFAULT_WEIGHTS } from "../mix.js";
 
 const area = (code, ...times) => ({ code, name: code, times });
 const codes = xs => xs.map(a => a.code);
@@ -56,20 +57,39 @@ test("fairest keeps an area exactly on the slack limit", () => {
 });
 
 test("the limit is inclusive and applies to each person, whatever their days", () => {
-  const r = rankAreas([area("On", 40, 10), area("Over", 5, 41)], [5, 1], { rank: "cap", max: 40 });
+  const r = rankAreas([area("On", 40, 10), area("Over", 5, 41)], [5, 1], { limits: [40, 40] });
   assert.deepEqual(codes(r.ranked), ["On"]);
-  assert.deepEqual(codes(r.excluded), ["Over"]);
+  assert.deepEqual(r.excluded.map(a => [a.code, a.out]), [["Over", "limit"]]);
 });
 
-test("when nothing qualifies, the lowest workable limit is reported", () => {
-  const r = rankAreas([area("X", 40, 33), area("Y", 5, 52)], [5, 5], { rank: "cap", max: 20 });
+test("each person can have their own limit, and none means none", () => {
+  const areas = [area("X", 50, 20), area("Y", 20, 50)];
+  assert.deepEqual(codes(rankAreas(areas, [5, 5], { limits: [0, 30] }).ranked), ["X"]);
+  assert.equal(rankAreas(areas, [5, 5], { limits: [0, 0] }).ranked.length, 2);
+});
+
+test("central postcodes can be left out, and Southwark or Paddington are not central", () => {
+  const codesIn = ["EC2A", "WC1N", "W1T", "SW1A", "W2", "W10", "SW10", "SW11", "SE1", "E1W", "N1C"];
+  assert.deepEqual(codesIn.filter(isCentral), ["EC2A", "WC1N", "W1T", "SW1A"]);
+  const r = rankAreas([area("EC2A", 5, 5), area("E2", 20, 20)], [5, 5], { central: false });
+  assert.deepEqual([codes(r.ranked), r.excluded[0].out], [["E2"], "central"]);
+});
+
+test("minutes on to the desk are added to real times only", () => {
+  assert.equal(tripTime(20, 10), 30);
+  assert.equal(tripTime(null, 10), null);
+  assert.equal(isTime(tripTime(999, 10)), false);
+});
+
+test("when nothing qualifies, the smallest stretch that would work is reported", () => {
+  const r = rankAreas([area("X", 40, 33), area("Y", 5, 52)], [5, 5], { limits: [20, 20] });
   assert.equal(r.ranked.length, 0);
-  assert.equal(r.shortestMax, 40);
+  assert.equal(r.closest, 20);
 });
 
 test("unreachable areas are set aside and say who is stuck", () => {
-  for (const rank of ["total", "fair", "cap"]) {
-    const r = rankAreas([area("Ok", 20, 20), area("NoB", 1, null), area("None", 999, undefined)], [5, 5], { rank });
+  for (const rank of ["total", "fair", "mix"]) {
+    const r = rankAreas([area("Ok", 20, 20), area("NoB", 1, null), area("None", 999, undefined)], [5, 5], { rank, criteria: [{ id: "total", better: "low", of: a => a.total }], weights: { total: 1 } });
     assert.deepEqual(codes(r.ranked), ["Ok"]);
     assert.deepEqual(r.unreachable.map(a => a.missing), [[1], [0, 1]]);
   }
@@ -78,7 +98,7 @@ test("unreachable areas are set aside and say who is stuck", () => {
 test("all areas unreachable, or no areas at all, gives empty lists", () => {
   for (const input of [[], [area("X", null, 5)]]) {
     const r = rankAreas(input, [5, 5], { rank: "fair" });
-    assert.deepEqual([r.ranked, r.excluded, r.shortestMax], [[], [], null]);
+    assert.deepEqual([r.ranked, r.excluded, r.closest], [[], [], null]);
   }
 });
 
@@ -107,9 +127,8 @@ test("durations", () => {
 });
 
 test("each ranking is explained in exactly one sentence", () => {
-  for (const r of ["total", "fair", "cap"]) assert.equal(explain(r, 40).match(/\./g).length, 1);
-  assert.match(explain("cap", 35), /35 minutes/);
-  assert.match(explain("cap", 35, 3), /all of you/);
+  for (const r of ["total", "fair", "mix"]) assert.equal(explain(r).match(/\./g).length, 1);
+  assert.match(explain("total", 3), /all your/);
 });
 
 test("split text", () => {
@@ -133,11 +152,25 @@ test("trade-off text", () => {
 const DESTS = ["liverpool-street", "kings-cross", "canary-wharf", "paddington"];
 const CODES = ["E3", "N1", "SE1", "E49"];
 
+const LAYERS = ["walk", "lines"];
+const person = (id, days = 5, extra = 0, limit = 0) => ({ id, days, extra, limit });
 test("state survives a round trip through the URL", () => {
   for (const s of [
-    { people: [{ id: "kings-cross", days: 3 }, { id: "canary-wharf", days: 5 }], rank: "cap", max: 35, route: "direct", pins: ["E3", "N1"] },
-    { people: DESTS.slice(0, 3).map((id, i) => ({ id, days: i + 1 })), rank: "fair", max: 40, route: "any", pins: [] },
-  ]) assert.deepEqual(parseShared(sharedHash(s), DESTS, CODES), s);
+    { people: [person("kings-cross", 3, 10, 45), person("canary-wharf", 5, 0, 30)], rank: "mix", weights: { total: 3, gap: 1, walk: 4 }, lost: [], central: false, by: "walk", route: "direct", pins: ["E3", "N1"] },
+    { people: DESTS.slice(0, 3).map((id, i) => person(id, i + 1)), rank: "fair", weights: DEFAULT_WEIGHTS, lost: [], central: true, by: "c", route: "any", pins: [] },
+  ]) assert.deepEqual(parseShared(sharedHash(s), DESTS, CODES, LAYERS), s);
+});
+
+test("a link holds listed stations only, whatever is typed into it", () => {
+  const s = parseShared("#shared=12-high-street-e8-1aa:5,51.54321:3,kings-cross:2&rank=mix", DESTS, CODES, LAYERS);
+  assert.doesNotMatch(sharedHash(s), /high|51\.|1aa/);
+  assert.deepEqual(s.people.map(p => p.id), ["kings-cross", "liverpool-street"]);
+});
+
+test("links made before each person had a limit still mean the same", () => {
+  const s = parseShared("#shared=kings-cross:3,canary-wharf:5&rank=cap&max=35&route=direct&pin=E3,N1", DESTS, CODES);
+  assert.deepEqual([s.rank, s.people.map(p => p.limit), s.route, s.pins], ["total", [35, 35], "direct", ["E3", "N1"]]);
+  assert.equal(parseShared("#shared=&rank=cap", DESTS, CODES).people[0].limit, 40);
 });
 
 test("a single-destination link is not shared state", () => {
@@ -146,12 +179,12 @@ test("a single-destination link is not shared state", () => {
 });
 
 test("damaged links fall back to something usable", () => {
-  assert.deepEqual(parseShared("#shared=nope:9,kings-cross:9,kings-cross:2&rank=x&max=-4&pin=ZZ,E3,E3,<b>", DESTS, CODES), {
-    people: [{ id: "kings-cross", days: 5 }, { id: "liverpool-street", days: 5 }],
-    rank: "total", max: 40, route: "any", pins: ["E3"],
+  assert.deepEqual(parseShared("#shared=nope:9,kings-cross:9:x:-4,kings-cross:2&rank=x&w=total,gap.9&by=<b>&pin=ZZ,E3,E3,<b>", DESTS, CODES), {
+    people: [person("kings-cross"), person("liverpool-street")],
+    rank: "total", weights: DEFAULT_WEIGHTS, lost: [], central: true, by: "", route: "any", pins: ["E3"],
   });
-  assert.equal(parseShared("#shared=&max=9999", DESTS, CODES).max, 75);
-  assert.equal(parseShared("#shared=&max=0", DESTS, CODES).max, 15);
+  const p = parseShared("#shared=paddington:0:999:999,kings-cross:2:7:3", DESTS, CODES).people;
+  assert.deepEqual(p, [person("paddington", 1, 30, 75), person("kings-cross", 2, 5, 15)]);
   assert.equal(parseShared("#shared=" + DESTS.join(","), DESTS, CODES).people.length, 3);
 });
 
@@ -180,21 +213,22 @@ test("a district whose sample points are in doubt says how many", () => {
 
 // ---------- the data that ships ----------
 
+const PLAIN = ["total", "gap"].map(id => ({ id, better: "low", of: a => a[id] }));
 test("every pair of shipped destinations gives a shortlist, and nothing is lost", () => {
   const read = f => JSON.parse(readFileSync(new URL(`../data/${f}.json`, import.meta.url)));
   const base = read("base"), ids = read("destinations").map(d => d.id);
   const data = Object.fromEntries(ids.map(id => [id, read(id).districts]));
   const all = Object.keys(base.districts);
-  for (const a of ids) for (const b of ids) if (a < b) for (const col of [0, 1]) for (const rank of ["total", "fair", "cap"]) {
-    const r = rankAreas(all.map(c => area(c, data[a][c]?.[col], data[b][c]?.[col])), [5, 3], { rank, max: 45 });
+  for (const a of ids) for (const b of ids) if (a < b) for (const col of [0, 1]) for (const rank of ["total", "fair", "mix"]) {
+    const r = rankAreas(all.map(c => area(c, data[a][c]?.[col], data[b][c]?.[col])), [5, 3], { rank, limits: [60, 60], criteria: PLAIN, weights: DEFAULT_WEIGHTS });
     assert.ok(r.ranked.length >= 3, `${a} ${b} ${rank} ${col}: ${r.ranked.length}`);
-    assert.equal(r.ranked.length + r.excluded.length + r.unreachable.length, all.length);
+    assert.equal(r.ranked.length + r.excluded.length + r.unplaced.length + r.unreachable.length, all.length);
   }
 });
 
 test("the Docker image includes every script the page loads", () => {
   const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-  const used = ["index.html", "shared-ui.js"].flatMap(f => [...read(f).matchAll(/["']\.\/([\w-]+\.js)["']/g)].map(m => m[1]));
-  assert.ok(used.includes("shared.js") && used.includes("shared-ui.js"));
+  const used = ["index.html", "shared-ui.js", "shared.js"].flatMap(f => [...read(f).matchAll(/["']\.\/([\w-]+\.js)["']/g)].map(m => m[1]));
+  assert.ok(used.includes("shared.js") && used.includes("shared-ui.js") && used.includes("mix.js"));
   for (const f of used) assert.match(read("Dockerfile"), new RegExp(`COPY .*\\b${f.replace(".", "\\.")}\\b`));
 });

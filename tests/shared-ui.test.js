@@ -71,11 +71,11 @@ test("controls work while a destination loads, and names never sit beside anothe
   const { ui, els } = await open(id => (id === "gamma" ? new Promise(r => { arrive = () => r(times(id)); }) : times(id)));
   els.shared.fire("change", { dest: "0" }, "gamma");
   shows(ui, "alpha", "beta");
-  els.shared.fire("click", { rank: "cap" });
+  els.shared.fire("click", { rank: "fair" });
   ui.update();   // what the route buttons call
   arrive();
   await settle();
   shows(ui, "gamma", "beta");
-  assert.equal(ui.state.rank, "cap");
-  assert.match(els.listTitle.textContent, /within 40 min/);
+  assert.equal(ui.state.rank, "fair");
+  assert.match(els.listTitle.textContent, /fairest first/);
 });
