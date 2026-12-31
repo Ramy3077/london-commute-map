@@ -29,6 +29,11 @@
 .who .also { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--dim); }
 .who .also label { display: inline-flex; align-items: center; gap: 5px; }
 .who .also select { height: 30px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 0 2px; color: var(--text); font-weight: 600; font-size: 13px; }
+.home .chip { background: var(--accent); color: var(--accent-ink); }
+.home > select { grid-column: 2 / -1; }
+.home .also { align-items: center; }
+.home input { width: 92px; height: 30px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: 600 13px var(--body); padding: 0 2px; font-variant-numeric: tabular-nums; }
+.home input::placeholder { color: var(--dim); font-weight: 400; }
 .chip { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; font: 700 12px/1 var(--display); color: #fff; }
 .c0 { background: var(--p0); } .c1 { background: var(--p1); } .c2 { background: var(--p2); }
 .who select, .mini { height: 38px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 0 8px; min-width: 0; }
@@ -47,18 +52,20 @@
 
 /* ---------- what matters: sits on the map, or under it on a phone ---------- */
 .dock { position: absolute; z-index: 600; left: 12px; top: 12px; width: 334px; max-height: calc(100% - 190px); overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; box-shadow: 0 4px 22px rgba(20, 24, 40, .16); }
-.dock[hidden] { display: none; }
+.dock[hidden], .home[hidden] { display: none; }
 .dock summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: baseline; font: 650 16px/1.2 var(--display); }
 .dock summary::-webkit-details-marker { display: none; }
 .dock summary::after { content: "Hide"; font: 13px var(--body); color: var(--dim); }
-.dock details:not([open]) summary::after { content: "Show"; }
+.dock details:not([open]) > summary::after { content: "Show"; }
+.dock .more-weights { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 7px; }
+.dock .more-weights summary { font: 600 13px/1.4 var(--body); }
 .weight { display: grid; grid-template-columns: 132px minmax(0, 1fr) 46px; gap: 8px; align-items: center; min-height: 32px; font-size: 13px; line-height: 1.25; }
 .weight:first-of-type { margin-top: 8px; }
 .weight small { display: block; color: var(--dim); font-size: 11.5px; }
 .weight output { text-align: right; font-weight: 600; }
 .weight.off label, .weight.off output { color: var(--dim); font-weight: 400; }
 .weight input { width: 100%; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.dock .check { margin-top: 8px; color: var(--text); }
+.together .check { color: var(--text); }
 .together .key { padding-top: 6px; width: 334px; }
 .together .key > b { display: none; }
 .by { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); }
@@ -79,9 +86,14 @@
 .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
 .s .meta { margin-top: 8px; font-size: 13px; }
-.facts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; }
-.facts span { color: var(--dim); } .facts b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.facts .none { font-weight: 400; font-style: italic; }
+.facts { display: grid; gap: 4px; margin-top: 10px; font-size: 13px; line-height: 1.35; }
+.fact { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 0 10px; }
+.fact > span, .fact small { color: var(--dim); } .fact b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.fact small { grid-column: 2; font-size: 12px; } .fact .none { font-weight: 400; font-style: italic; }
+/* Thin data looks it: lighter, dotted underneath, and it says what it rests on. */
+.thin b, .cmp .thin { font-weight: 400; font-style: italic; } .thin b { text-decoration: underline dotted; text-underline-offset: 3px; justify-self: start; }
+.thin small { font-style: normal; }
+.cmp td small { display: block; color: var(--dim); font-size: 11.5px; font-weight: 400; line-height: 1.3; }
 .reason { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 9px; font-size: 13px; }
 .reason summary { cursor: pointer; }
 .reason .r { display: grid; grid-template-columns: 140px minmax(0, 1fr) 34px; gap: 8px; align-items: center; margin-top: 6px; }
@@ -127,8 +139,10 @@
   .weight input { height: 44px; }
   .weight small { font-size: 12px; }
   .together .key { width: auto; padding: 2px 10px 6px; }
+  .together .key small { display: block; font-size: 12px; }
   .by select { height: 40px; font-size: 16px; }
   .who select, .mini { height: 44px; font-size: 16px; }
+  .home input { height: 44px; font-size: 16px; width: 104px; }
   .who .also { gap: 0 16px; } .who .also select { height: 44px; font-size: 16px; }
   .mini.x { min-width: 44px; }
   .pin, .share { height: 44px; padding: 0 18px; }

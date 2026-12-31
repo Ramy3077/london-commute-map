@@ -86,7 +86,7 @@ test("the list says cost is missing, and a biased measure says so wherever it is
   const { ui, els } = await open(times, { layers: [layer] });
   for (const rank of ["mix", "total", "fair"]) {
     els.shared.fire("click", { rank });
-    assert.match(els.heed.textContent, /Rent and sale prices are not/);
+    assert.match(els.heed.textContent, /Cost is not part of this order/);
     assert.doesNotMatch(els.heed.textContent, /Rail-only/);
   }
   els.shared.fire("click", { rank: "mix" });
@@ -104,4 +104,11 @@ test("the list says cost is missing, and a biased measure says so wherever it is
   ui.update();
   assert.match(els.compare.innerHTML, /Rail-only/);
   assert.match(els.by.innerHTML, />TfL station within a walk</);   // not "tfl"
+});
+
+test("the City and West End start left out, until someone asks for them", async () => {
+  const { ui, els } = await open(times);
+  assert.equal(ui.state.central, false);
+  els.central.onchange({ target: { checked: true } });
+  assert.equal(ui.state.central, true);
 });

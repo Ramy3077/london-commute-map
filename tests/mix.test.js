@@ -116,6 +116,11 @@ test("every layer in places.json says what it is, where it came from and how fin
     // Shown beside the slider, the map colours and the comparison.
     if (l.caveat) assert.ok(l.short && l.short.length < 120, `${l.id} has a caveat but no short one`);
     assert.match(l.fetched, /^\d{4}-\d{2}-\d{2}$/);
+    if (l.cost === "buy") for (const c of known) {   // no figure from a handful of sales, and a count behind every one
+      assert.equal(c in l.values, l.counts[c] >= 10, `${l.id} ${c}: ${l.counts[c]}`);
+      if (c in l.values) assert.ok(l.middle[c][0] <= l.middle[c][1]);
+    }
+    if (l.cost === "rent") for (const c in l.values) assert.ok(l.boroughs[c][1] > 0 && l.boroughs[c][1] <= 100);
     for (const [code, v] of Object.entries(l.values)) {
       assert.ok(known.includes(code), `${l.id}: ${code}`);
       assert.ok(Number.isFinite(v) && v >= 0, `${l.id} ${code} ${v}`);

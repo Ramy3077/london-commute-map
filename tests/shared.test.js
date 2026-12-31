@@ -59,7 +59,7 @@ test("fairest keeps an area exactly on the slack limit", () => {
 test("the limit is inclusive and applies to each person, whatever their days", () => {
   const r = rankAreas([area("On", 40, 10), area("Over", 5, 41)], [5, 1], { limits: [40, 40] });
   assert.deepEqual(codes(r.ranked), ["On"]);
-  assert.deepEqual(r.excluded.map(a => [a.code, a.out]), [["Over", "limit"]]);
+  assert.deepEqual(r.excluded.map(a => [a.code, a.outs]), [["Over", [{ why: "limit", who: 1, by: 1 }]]]);
 });
 
 test("each person can have their own limit, and none means none", () => {
@@ -72,7 +72,52 @@ test("central postcodes can be left out, and Southwark or Paddington are not cen
   const codesIn = ["EC2A", "WC1N", "W1T", "SW1A", "W2", "W10", "SW10", "SW11", "SE1", "E1W", "N1C"];
   assert.deepEqual(codesIn.filter(isCentral), ["EC2A", "WC1N", "W1T", "SW1A"]);
   const r = rankAreas([area("EC2A", 5, 5), area("E2", 20, 20)], [5, 5], { central: false });
-  assert.deepEqual([codes(r.ranked), r.excluded[0].out], [["E2"], "central"]);
+  assert.deepEqual([codes(r.ranked), r.excluded[0].outs], [["E2"], [{ why: "central" }]]);
+});
+
+test("leaving out the centre applies to every ranking, and fairness is judged without it", () => {
+  const areas = [area("EC2A", 5, 5), area("E2", 27, 30), area("E8", 25, 35)];
+  for (const rank of ["total", "fair"]) {   // against EC2A, both would be too far to count as fair
+    assert.deepEqual(codes(rankAreas(areas, [5, 5], { rank, central: false }).ranked), ["E2", "E8"]);
+  }
+});
+
+// ---------- budget ----------
+
+const COST = { Cheap: 1500, Edge: 2000, Dear: 2300 };
+const priced = { budget: 2000, cost: a => COST[a.code] };
+test("a place over the budget drops out and says by how much, and exactly on it stays", () => {
+  const areas = [area("Cheap", 40, 40), area("Edge", 30, 30), area("Dear", 5, 5)];
+  for (const rank of ["total", "fair"]) {
+    const r = rankAreas(areas, [5, 5], { rank, ...priced });
+    assert.deepEqual(codes(r.ranked), ["Edge", "Cheap"]);   // fairness is judged among what you can afford
+    assert.deepEqual(r.excluded.map(a => [a.code, a.outs]), [["Dear", [{ why: "budget", by: 300 }]]]);
+  }
+  assert.equal(rankAreas(areas, [5, 5], { ...priced, budget: 0 }).excluded.length, 0);
+});
+
+test("a place with no known cost is set aside while there is a budget, not called too dear or affordable", () => {
+  const areas = [area("Cheap", 40, 40), area("Unknown", 5, 5)];
+  const r = rankAreas(areas, [5, 5], priced);
+  assert.deepEqual([codes(r.ranked), r.excluded, r.unplaced.map(a => [a.code, a.lacks])], [["Cheap"], [], [["Unknown", ["cost"]]]]);
+  assert.equal(rankAreas(areas, [5, 5], { ...priced, budget: 0 }).ranked[0].code, "Unknown");
+  const over = rankAreas(areas, [5, 5], { ...priced, limits: [3, 3] });   // a rule it does break still counts
+  assert.equal(over.unplaced.length, 0);
+});
+
+test("every broken rule is given, and the nearest way in is the smallest change", () => {
+  const r = rankAreas([area("Dear", 50, 20), area("Cheap", 48, 20)], [5, 5], { ...priced, limits: [40, 0], budget: 1400 });
+  assert.deepEqual(r.excluded.find(a => a.code === "Dear").outs, [{ why: "limit", who: 0, by: 10 }, { why: "budget", by: 900 }]);
+  assert.deepEqual(r.closest, { mins: null, cost: null });   // neither change is enough alone
+  assert.deepEqual(rankAreas([area("Dear", 30, 20), area("Cheap", 48, 20)], [5, 5], { ...priced, limits: [40, 0] }).closest, { mins: 8, cost: 300 });
+});
+
+test("a link keeps the home and budget, and limits a silly one", () => {
+  const s = parseShared("#shared=kings-cross:3,canary-wharf:5&rank=mix&w=total.3,cost.4&home=flat&budget=450000&by=house", DESTS, CODES, ["cost", "park"]);
+  assert.deepEqual([s.home, s.budget, s.weights, s.by], ["flat", 450000, { total: 3, cost: 4 }, "house"]);
+  assert.equal(parseShared(sharedHash(s), DESTS, CODES, ["cost", "park"]).budget, 450000);
+  assert.equal(parseShared("#shared=&budget=999999999", DESTS, CODES).budget, 50_000_000);
+  assert.equal(parseShared("#shared=&budget=1e9", DESTS, CODES).budget, 0);
 });
 
 test("minutes on to the desk are added to real times only", () => {
@@ -84,7 +129,7 @@ test("minutes on to the desk are added to real times only", () => {
 test("when nothing qualifies, the smallest stretch that would work is reported", () => {
   const r = rankAreas([area("X", 40, 33), area("Y", 5, 52)], [5, 5], { limits: [20, 20] });
   assert.equal(r.ranked.length, 0);
-  assert.equal(r.closest, 20);
+  assert.equal(r.closest.mins, 20);
 });
 
 test("unreachable areas are set aside and say who is stuck", () => {
@@ -98,7 +143,7 @@ test("unreachable areas are set aside and say who is stuck", () => {
 test("all areas unreachable, or no areas at all, gives empty lists", () => {
   for (const input of [[], [area("X", null, 5)]]) {
     const r = rankAreas(input, [5, 5], { rank: "fair" });
-    assert.deepEqual([r.ranked, r.excluded, r.closest], [[], [], null]);
+    assert.deepEqual([r.ranked, r.excluded, r.closest], [[], [], { mins: null, cost: null }]);
   }
 });
 
@@ -126,9 +171,8 @@ test("durations", () => {
   assert.deepEqual([0, 59, 60, 61, 385].map(duration), ["0 min", "59 min", "1 h", "1 h 1 min", "6 h 25 min"]);
 });
 
-test("each ranking is explained briefly, and the mix says what it leaves out", () => {
-  assert.match(explain("mix"), /nothing about rent/);
-  for (const r of ["total", "fair"]) assert.equal(explain(r).match(/\./g).length, 1);
+test("each ranking is explained briefly, in one sentence", () => {
+  for (const r of ["total", "fair", "mix"]) assert.equal(explain(r).match(/\./g).length, 1);
   assert.match(explain("total", 3), /all your/);
 });
 
@@ -157,8 +201,8 @@ const LAYERS = ["walk", "lines"];
 const person = (id, days = 5, extra = 0, limit = 0) => ({ id, days, extra, limit });
 test("state survives a round trip through the URL", () => {
   for (const s of [
-    { people: [person("kings-cross", 3, 10, 45), person("canary-wharf", 5, 0, 30)], rank: "mix", weights: { total: 3, gap: 1, walk: 4 }, lost: [], central: false, by: "walk", route: "direct", pins: ["E3", "N1"] },
-    { people: DESTS.slice(0, 3).map((id, i) => person(id, i + 1)), rank: "fair", weights: DEFAULT_WEIGHTS, lost: [], central: true, by: "c", route: "any", pins: [] },
+    { people: [person("kings-cross", 3, 10, 45), person("canary-wharf", 5, 0, 30)], rank: "mix", weights: { total: 3, gap: 1, walk: 4 }, lost: [], home: "rentone", budget: 2100, central: false, by: "walk", route: "direct", pins: ["E3", "N1"] },
+    { people: DESTS.slice(0, 3).map((id, i) => person(id, i + 1)), rank: "fair", weights: DEFAULT_WEIGHTS, lost: [], home: "renttwo", budget: 0, central: true, by: "c", route: "any", pins: [] },
   ]) assert.deepEqual(parseShared(sharedHash(s), DESTS, CODES, LAYERS), s);
 });
 
@@ -184,9 +228,9 @@ test("a single-destination link is not shared state", () => {
 });
 
 test("damaged links fall back to something usable", () => {
-  assert.deepEqual(parseShared("#shared=nope:9,kings-cross:9:x:-4,kings-cross:2&rank=x&w=total,gap.9&by=<b>&pin=ZZ,E3,E3,<b>", DESTS, CODES), {
+  assert.deepEqual(parseShared("#shared=nope:9,kings-cross:9:x:-4,kings-cross:2&rank=x&home=castle&budget=-5&w=total,gap.9&by=<b>&pin=ZZ,E3,E3,<b>", DESTS, CODES), {
     people: [person("kings-cross"), person("liverpool-street")],
-    rank: "total", weights: DEFAULT_WEIGHTS, lost: [], central: true, by: "", route: "any", pins: ["E3"],
+    rank: "total", weights: DEFAULT_WEIGHTS, lost: [], home: "renttwo", budget: 0, central: true, by: "", route: "any", pins: ["E3"],
   });
   const p = parseShared("#shared=paddington:0:999:999,kings-cross:2:7:3", DESTS, CODES).people;
   assert.deepEqual(p, [person("paddington", 1, 30, 75), person("kings-cross", 2, 5, 15)]);

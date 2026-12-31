@@ -569,7 +569,7 @@ $("btnSolo").onclick = () => { if (state.mode === "shared" || !cur) { map.closeP
   const openHash = async first => {
     if (/^#shared=/.test(location.hash)) {
       const { layers } = await loadPlaces();   // a link can weigh them, so it is read with them
-      const joint = parseShared(location.hash, MANIFEST.map(m => m.id), Object.keys(BASE.districts), layers.map(l => l.id));
+      const joint = parseShared(location.hash, MANIFEST.map(m => m.id), Object.keys(BASE.districts), [...new Set(layers.map(l => (l.cost ? "cost" : l.id)))]);
       if (joint) return showShared(joint);
     }
     const want = location.hash.slice(1) || store.get("dest");
