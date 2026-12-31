@@ -111,6 +111,9 @@ If you have a `cache/geocode/` folder from before the postcode fix above, delete
 ## Attribution
 
 - Journey times, stations and zones: **Powered by TfL Open Data**, used under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Contains OS data &copy; Crown copyright and database rights.
+- Rents: Source: Office for National Statistics licensed under the [Open Government Licence v.3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+- Sale prices: Contains HM Land Registry data &copy; Crown copyright and database right 2026. This data is licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+- Parks: OS Open Greenspace. Contains OS data &copy; Crown copyright and database rights 2026.
 - Map data and tiles &copy; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Reverse geocoding by OpenStreetMap Nominatim.
 - Postcode district outlines: [missinglink/uk-postcode-polygons](https://github.com/missinglink/uk-postcode-polygons).
 - Typefaces in the shared view: Bricolage Grotesque and Instrument Sans, under the SIL Open Font License ([fonts/OFL.txt](fonts/OFL.txt)).

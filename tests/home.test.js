@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { costNote, figure, nearestText, outText, readBudget, shareText, THIN_SALES } from "../home.js";
+import { costNote, figure, justOver, justOverText, nearestText, outText, readBudget, shareText, THIN_SALES } from "../home.js";
 
 const FLAT = { id: "flat", cost: "buy", unit: "£", values: { A: 450000, B: 770000 }, counts: { A: 365, B: 11, C: 4, D: 0, E: 1 }, middle: { A: [370000, 570000], B: [590000, 1180000] }, short: "Sale prices are for 2025." };
 const RENT = { id: "renttwo", cost: "rent", unit: "£", values: { A: 2443, N4: 2524 }, boroughs: { A: ["Tower Hamlets", 99], N4: ["Hackney", 50] }, short: "Rent is a borough average." };
@@ -57,4 +57,32 @@ test("the list says whether cost counts", () => {
 test("the page and the data agree on what thin means", () => {
   const py = readFileSync(new URL("../places.py", import.meta.url), "utf8");
   assert.match(py, new RegExp(`THIN_SALES = ${THIN_SALES}\\b`));
+});
+
+test("budgets with k, m or a monthly suffix count, instead of quietly meaning no limit", () => {
+  assert.deepEqual(["2k", "£550k", "0.55m", "1.2M", "2,000 pcm", "£2000 a month", "1800pm"].map(t => readBudget(t, 5e7)),
+    [2000, 550000, 550000, 1200000, 2000, 2000, 1800]);
+  assert.deepEqual(["2,000 a week", "k", "2kk"].map(t => readBudget(t, 5e7)), [0, 0, 0]);   // unclear, so shown as no limit
+});
+
+test("places only just over budget are pointed out, since the budget is compared with an average", () => {
+  const out = (...outs) => ({ outs });
+  const gone = [out({ why: "budget", by: 9 }), out({ why: "budget", by: 100 }), out({ why: "budget", by: 101 }), out({ why: "limit", who: 0, by: 2 }, { why: "budget", by: 9 })];
+  assert.deepEqual(gone.map(a => justOver(a, 2000)), [true, true, false, false]);
+  assert.equal(justOver(gone[0], 0), false);
+  assert.equal(justOverText(0), "");
+  assert.equal(justOverText(1), "1 more is within 5% of your budget, first under \u201cdropped out\u201d.");
+  assert.match(justOverText(7), /^7 more are within 5%/);
+});
+
+test("one minute is not one minutes", () => {
+  assert.match(nearestText({ mins: 1, cost: null }), /1 more minute on/);
+});
+
+test("the notes shown with a cost say which way it misleads", () => {
+  const { layers } = JSON.parse(readFileSync(new URL("../data/places.json", import.meta.url), "utf8"));
+  const short = id => layers.find(l => l.id === id).short;
+  assert.match(short("renttwo"), /may cost more/);
+  assert.match(short("flat"), /every size.*leasehold.*service charges/i);
+  assert.match(short("house"), /every size/);
 });
