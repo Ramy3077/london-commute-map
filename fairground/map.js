@@ -1,3 +1,4 @@
+import { BOARD, EXIT } from "./core.js";
 import { CREW } from "./crew.js";
 
 // Draws the night map: rail, river, everyone's light, lamps. No state of its
@@ -88,9 +89,9 @@ export class NightMap {
       const path = [];
       for (let v = trip.node(s); trip.from[v] >= 0; v = trip.from[v]) {
         const how = trip.how[v], u = trip.from[v];
-        if (how === "board" || how === "exit") continue;
+        if (how === BOARD || how === EXIT) continue;
         if (!seen.has(v)) {
-          const ride = typeof how === "number", a = place(u), b = place(v);
+          const ride = how >= 0, a = place(u), b = place(v);
           const line = ride ? this.curves[how] : this.normals([0, 0.5, 1].map(t => [0, 1].map(j => this.pos[Math.min(a, b)][j] * (1 - t) + this.pos[Math.max(a, b)][j] * t)));
           seen.set(v, { line, back: ride ? this.net.hops[how][1] !== a : a > b, ride, t0: trip.time[u], t1: trip.time[v] });
         }
