@@ -452,7 +452,7 @@ footer p { max-width: 90ch; }
       <p><button class="go second" id="clip" type="button">Make the film</button> <span id="clip-note" role="status"></span></p>
       <div id="film" hidden>
         <video autoplay muted loop playsinline controls aria-label="London being pulled from miles into minutes and back"></video>
-        <p><button class="go" id="film-save" type="button">Save the film</button> <button class="go second" id="film-share" type="button" hidden>Share</button></p>
+        <p><button class="go" id="film-save" type="button" hidden>Save the film</button> <button class="go second" id="film-share" type="button" hidden>Share</button></p>
       </div>
       <p class="small">Both are made on this device. Nothing is sent anywhere.</p>
     </div>
@@ -2683,17 +2683,81 @@ function hang() {
 new IntersectionObserver((e) => { near = e.some((x) => x.isIntersecting); hang(); }, { rootMargin: "300px" }).observe(proof);
 
 const named = (ext) => `london-in-${S.fold > 0.5 ? "minutes" : "miles"}-${data.dests[S.dest].id}${S.paper === "night" ? "-night" : ""}.${ext}`;
-function save(url, name) {
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
+
+// Three ways to save. A viewer that offers `downloads` is asked to do it, and
+// may say no; a page of its own starts an ordinary download; anywhere else
+// there is no Save button, only the picture itself to hold or right-click.
+const viewer = typeof window.claude?.use === "function";
+let downloads = null, ordinary = !framed && !viewer;
+if (viewer) {
+  Promise.resolve().then(() => window.claude.use("downloads")).catch(() => null).then((d) => {
+    if (d) downloads = d;
+    else ordinary = !framed;
+    offer();
+  });
+}
+const touch = matchMedia("(pointer: coarse)").matches;
+const canSave = () => !!downloads || ordinary;
+const canShare = (file) => !framed && !viewer && !!file && !!navigator.canShare?.({ files: [file] });
+const byHand = (what) => `${touch ? "Press and hold" : "Right-click"} the ${what} to save it.`;
+
+// The picture and the film are each something on offer: a file, its buttons,
+// and a line to say what happened. `rest` takes the focus if a button goes.
+const offers = {
+  picture: { save: $("keep-save"), share: $("keep-share"), note: $("keep-note"), rest: $("keep-close"), file: null, url: null },
+  film: { save: $("film-save"), share: $("film-share"), note: $("clip-note"), rest: $("clip"), file: null, url: null },
+};
+function hide(o, button, yes) {
+  const held = yes && document.activeElement === button;
+  button.hidden = yes;
+  if (held) o.rest.focus({ preventScroll: true });
+}
+function offer() {
+  for (const o of Object.values(offers)) {
+    hide(o, o.save, !canSave());
+    hide(o, o.share, !canShare(o.file));
+  }
+}
+function putOut(o, blob, name, words) {
+  if (o.url) URL.revokeObjectURL(o.url);
+  Object.assign(o, { url: URL.createObjectURL(blob), words, file: new File([blob], name, { type: blob.type.split(";")[0] }) });
+  offer();
+}
+for (const [what, o] of Object.entries(offers)) {
+  // Asked for within the click itself, while the browser still counts it as one.
+  o.save.onclick = async () => {
+    const { file, url } = o, say = (t) => { if (o.file === file) o.note.textContent = t; };
+    if (!downloads) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      return;
+    }
+    try {
+      await downloads.save({ filename: file.name, data: file });
+      say("Saved.");
+    } catch (e) {
+      if (e?.code === "declined") say("Not saved. Press Save to try again.");
+      else if (e?.code === "rate_limited") say("A save is already waiting for an answer. Try again in a moment.");
+      else if (e?.code === "too_large") say(`That file is too large to save here. ${byHand(what)}`);
+      else { // it will not work in this view, so stop offering it
+        downloads = null;
+        offer();
+        say(e?.code === "host_unavailable" ? "This app cannot save files. Open the page in a browser to save it." : `Saving is not available here. ${byHand(what)}`);
+      }
+    }
+  };
+  o.share.onclick = () => navigator.share({ files: [o.file], ...(what === "film" ? { title: o.words } : { text: o.words }) }).catch((e) => {
+    if (e.name === "AbortError") return; // they closed the sheet
+    hide(o, o.share, true);
+    o.note.textContent = `Sharing did not work here. Save the ${what} instead.`;
+  });
 }
 
 // A finished picture is shown, not just saved: where a page may not start a
 // download, press and hold (or right-click) still works on a picture.
-const box = $("keep"), kept = { url: null };
-const touch = matchMedia("(pointer: coarse)").matches;
+const box = $("keep");
 async function keep(b, make, name, words) {
   b.disabled = true;
   await wait(30);
@@ -2702,24 +2766,17 @@ async function keep(b, make, name, words) {
   b.disabled = false;
   b.focus({ preventScroll: true }); // switched off, it lost the focus the dialog hands back
   if (!blob) return false;
-  if (kept.url) URL.revokeObjectURL(kept.url);
-  Object.assign(kept, { url: URL.createObjectURL(blob), blob, name, words, file: new File([blob], name, { type: "image/png" }) });
-  $("keep-img").src = kept.url;
+  putOut(offers.picture, blob, name, words);
+  $("keep-img").src = offers.picture.url;
   $("keep-img").alt = words;
-  $("keep-save").hidden = framed;
-  $("keep-share").hidden = framed || !navigator.canShare?.({ files: [kept.file] });
   $("keep-copy").hidden = !globalThis.ClipboardItem || !navigator.clipboard?.write;
   $("keep-note").textContent = touch ? "Press and hold the picture to save or send it." : "Right-click the picture to save or copy it.";
   box.showModal();
   return true;
 }
-$("keep-save").onclick = () => save(kept.url, kept.name);
-$("keep-share").onclick = () => navigator.share({ files: [kept.file], text: kept.words }).catch((e) => {
-  if (e.name !== "AbortError") $("keep-note").textContent = "Sharing did not work here. Save the picture instead.";
-});
 $("keep-copy").onclick = async () => {
   try {
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": kept.blob })]);
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": offers.picture.file })]);
     $("keep-note").textContent = "Copied. Paste it into a message.";
   } catch {
     $("keep-note").textContent = `Copying is not allowed here. ${touch ? "Press and hold" : "Right-click"} the picture instead.`;
@@ -2738,9 +2795,16 @@ $("poster").onclick = async () => {
   $("poster-note").textContent = ok ? "" : "This browser could not make an image that large.";
 };
 
-let filmUrl = null;
+function showFilm(blob, name) {
+  const out = $("film");
+  putOut(offers.film, blob, `${name}.${blob.type.includes("mp4") ? "mp4" : "webm"}`, "London in minutes");
+  out.querySelector("video").src = offers.film.url;
+  out.hidden = false;
+  $("clip-note").textContent = `Ready, ${(clipFrames / 30).toFixed(0)} seconds, ${(blob.size / 1e6).toFixed(1)} MB. It loops.${canSave() ? "" : ` ${byHand("film")}`}`;
+  if (canSave()) $("film-save").focus({ preventScroll: true });
+}
 $("clip").onclick = async () => {
-  const b = $("clip"), note = $("clip-note"), out = $("film");
+  const b = $("clip"), note = $("clip-note");
   b.disabled = true;
   try {
     const name = `london-unfolds-${data.dests[S.dest].id}${S.paper === "night" ? "-night" : ""}`;
@@ -2748,19 +2812,7 @@ $("clip").onclick = async () => {
       const n = Math.round(p * 100);
       if (n % 5 === 0) note.textContent = `Filming, ${n}%`;
     });
-    if (filmUrl) URL.revokeObjectURL(filmUrl);
-    filmUrl = URL.createObjectURL(blob);
-    const ext = blob.type.includes("mp4") ? "mp4" : "webm", file = new File([blob], `${name}.${ext}`, { type: blob.type.split(";")[0] });
-    out.querySelector("video").src = filmUrl;
-    out.hidden = false;
-    $("film-save").onclick = () => save(filmUrl, file.name);
-    $("film-save").hidden = framed;
-    $("film-share").hidden = framed || !navigator.canShare?.({ files: [file] });
-    $("film-share").onclick = () => navigator.share({ files: [file], title: "London in minutes" }).catch((e) => {
-      if (e.name !== "AbortError") note.textContent = "Sharing did not work here. Save the film instead."; // AbortError: they closed the sheet
-    });
-    note.textContent = `Ready, ${(clipFrames / 30).toFixed(0)} seconds, ${(blob.size / 1e6).toFixed(1)} MB. It loops.${framed ? ` ${touch ? "Press and hold" : "Right-click"} the film to save it.` : ""}`;
-    if (!framed) $("film-save").focus({ preventScroll: true });
+    showFilm(blob, name);
   } catch (e) {
     console.warn(e);
     note.textContent = "This browser cannot make a film. The poster still works.";
@@ -2850,7 +2902,7 @@ document.fonts.ready.then(() => { forgetWidths(); warm(); invalidate(); });
 // A phone may take the graphics chip away from a page in the background.
 canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); draw = () => {}; press = null; });
 canvas.addEventListener("webglcontextrestored", () => { draw = createRenderer(canvas, scene); invalidate(); });
-window.unfold = { S, go, ask, places: districts, follow, poster, clip, card, yours, setPaper, view: () => view };
+window.unfold = { S, go, ask, places: districts, follow, poster, clip, card, yours, showFilm, setPaper, view: () => view };
 
 return {  };
 })();

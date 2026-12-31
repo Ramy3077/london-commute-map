@@ -55,7 +55,15 @@ Looking up a place replays the opening about it: back to miles, two lines, then 
 
 `node publish/build.mjs` writes `publish/unfold-london.html`: code, data and font inline, nothing to install. `--check` fails if the committed file is out of date. `node publish/check.mjs` opens it in Chromium and WebKit, phone and desktop, inside a sandboxed frame with a strict content policy, and fails on any console error or outside request. CI runs both.
 
-A sandboxed frame refuses downloads and the share sheet, and storage throws. The page stores nothing, and there it hides Save and Share and shows the finished picture to be held or right-clicked. The address is only written when the page is not in a frame, so a published copy cannot be linked to one station.
+A sandboxed frame refuses downloads and the share sheet, and storage throws. The page stores nothing. Saving depends on where it is:
+
+| Where | Save | Share |
+| --- | --- | --- |
+| In a viewer that grants `downloads` (`await claude.use("downloads")`) | Asks the viewer, which may ask the reader | Hidden |
+| In any other frame, or a viewer that answers `null` | Hidden; hold or right-click the picture | Hidden |
+| On its own | An ordinary download | Shown if the browser can share files |
+
+A viewer's refusal for this view hides Save for good; "declined", "busy" and "too large" leave it there to try again. The address is only written when the page is not in a frame, so a published copy cannot be linked to one station.
 
 ## Decisions
 
