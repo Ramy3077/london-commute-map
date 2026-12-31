@@ -260,6 +260,7 @@ let seed = 7;
 const random = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
 let same = 0;
 const cost = [], GROUPS = 4000;
+const always = seen.map(() => ({ same: 0, extra: 0 }));   // the same answer every time, for comparison
 for (let g = 0; g < GROUPS; g++) {
   const who = Array.from({ length: 2 + random(7) }, () => random(districts.length));
   const real = who.map(d => seen.map(h => h.obs[d])), guess = who.map(d => blind.map(q => Math.round(q[d])));
@@ -268,8 +269,12 @@ for (let g = 0; g < GROUPS; g++) {
   const lost = Math.max(...real.map(r => r[chosen])) - best.worst;
   if (!lost) same++;
   cost.push(lost);
+  always.forEach((a, h) => { const l = Math.max(...real.map(r => r[h])) - best.worst; if (!l) a.same++; a.extra += l; });
 }
 const choice = { groups: GROUPS, same: Math.round(100 * same / GROUPS), extra: +mean(cost).toFixed(1), ninety: quant(cost, 0.9) };
+const plain = always.map((a, h) => ({ name: stations[seen[h].station].name, same: Math.round(100 * a.same / GROUPS), extra: +(a.extra / GROUPS).toFixed(1) }))
+  .sort((a, b) => a.extra - b.extra)[0];
+choice.always = plain;
 console.log("choosing between the four", choice);
 
 // ---------- write ----------

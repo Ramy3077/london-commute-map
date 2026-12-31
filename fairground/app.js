@@ -38,6 +38,9 @@ function solve() {
     const worse = S.mode === "fair" ? r.worst - fair[0].worst : (r.total - total[0].total) / n;
     return Math.max(0, 1 - worse / 10) ** 1.6;
   });
+  // How many other places are as good, as far as these estimates can tell?
+  const usual = Math.round(net.about.hidden.mean);
+  result.close = ranked.filter(r => (S.mode === "fair" ? r.worst - fair[0].worst : (r.total - total[0].total) / n) <= usual).length - 1;
   result.reach = net.stations.map((_, s) => Math.max(...minutes.map(m => m[s])));
 }
 
@@ -222,7 +225,7 @@ function render() {
   const rail = S.people.filter(p => net.stations[p.station].rail).map(p => nameOf(p.station));
   const unique = [...new Set(rail)];
   $("rail").hidden = !r || !unique.length;
-  $("rail").textContent = `National Rail trains aren't counted, so journeys from ${unique.length > 2 ? "some of these stations" : unique.join(" and ")} may be quicker than this.`;
+  $("rail").textContent = `National Rail trains aren't counted. Journeys from ${unique.length > 2 ? "some of these stations" : unique.join(" and ")} may be much quicker than this, and the fairest place may be somewhere else.`;
 
   if (!r) return;
   const own = S.pick === null, both = r.fair.station === r.total.station;
@@ -232,6 +235,9 @@ function render() {
   $("promise").innerHTML = r.now.worst === 0 ? "You're all there already."
     : r.now.gap === 0 ? `Everyone travels about <b>${mins(r.now.worst)}</b>.`
     : `Nobody travels more than about <b>${mins(r.now.worst)}</b>.`;
+  const usual = Math.round(net.about.hidden.mean);
+  $("close").hidden = !own || !r.close || !r.now.worst;
+  $("close").textContent = `${r.close === 1 ? "One other station comes" : `${r.close} other stations come`} within ${usual} minutes${S.mode === "fair" ? "" : " a person"}. That's how far out these estimates usually are, so any of them could be the real best.`;
   $("back").hidden = own;
   $("back").textContent = `Back to ${nameOf(r.best.station)}`;
   $("period").innerHTML = `Estimates for a weekday, arriving at 9am. Evenings, weekends and last trains home aren't covered, so <a target="_blank" rel="noopener" href="https://tfl.gov.uk/plan-a-journey/">check with TfL</a> before you go.`;
@@ -514,7 +520,7 @@ async function share() {
 function about() {
   const { hidden, fitted, choice } = net.about;
   $("about").innerHTML = `<p>They are estimates. This project holds real TfL journey times to only four stations: Liverpool Street, King's Cross, Canary Wharf and Paddington. To cover everywhere else, a model of the network was fitted to those ${fitted.n} times, using TfL's own order of stations on every line.</p>
-<p>To test it, each of the four was hidden in turn and predicted from the rest. The estimates were out by ${hidden.mean} minutes on average, and one in ten by ${Math.round(hidden.ninety)} or more. Choosing between the four for ${choice.groups.toLocaleString("en-GB")} random groups, its pick matched the one from TfL's real times ${choice.same}% of the time, and made the longest journey ${choice.extra} minutes worse on average. Treat places within a few minutes of each other as equally good.</p>
+<p>To test it, each of the four was hidden in turn and predicted from the rest. The estimates were out by ${hidden.mean} minutes on average, and one in ten by ${Math.round(hidden.ninety)} or more. Choosing between the four for ${choice.groups.toLocaleString("en-GB")} random groups, its pick matched the one from TfL's real times ${choice.same}% of the time, and made the longest journey ${choice.extra} minutes worse on average. That is no better than always answering ${choice.always.name} (${choice.always.same}%, and ${choice.always.extra} minutes worse), so trust the journey times more than the single winner. Treat places within a few minutes of each other as equally good.</p>
 <p>A journey runs from the street at one station to the street at the other, on the Tube, DLR, Overground, Elizabeth line, buses or foot. National Rail isn't counted, which matters most in south London. All times are for a weekday arrival at 9am; there is no data here on evenings, weekends or last trains.</p>
 <p><b>Fairest</b> means the shortest longest journey, then the least total. <b>Least total</b> adds everyone's minutes together. Other suggestions are at least ${core.APART_KM} km apart. Brighter lamps on the map are better places by whichever you've picked.</p>`;
 }
