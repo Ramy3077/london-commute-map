@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_WEIGHTS, formatValue, ordinal, parseWeights, scaler, steadyText, weigh, weightsHash, whyText } from "../mix.js";
+import { classes, DEFAULT_WEIGHTS, formatValue, ordinal, parseWeights, scaler, seatShare, steadyText, weigh, weightsHash, whyText } from "../mix.js";
 
 const low = id => ({ id, ask: id, better: "low", of: a => a[id] });
 const high = id => ({ id, ask: id, better: "high", of: a => a[id] });
@@ -118,4 +118,21 @@ test("every layer in places.json says what it is, where it came from and how fin
       if (l.unit === "%") assert.ok(v <= 100);
     }
   }
+});
+
+test("trips with no change count days, and ignore direct rides nobody would take", () => {
+  assert.equal(seatShare([[30, 30, 1], [40, 45, 0.5]], [3, 1]), 88);        // (3 + 0.5) / 4
+  assert.equal(seatShare([[43, 79, 0.78], [40, 40, 1]], [5, 5]), 50);        // 36 min slower is no help
+  assert.equal(seatShare([[43, null, 0], [40, 50, 1]], [5, 5]), 50);         // none, and exactly 10 slower
+  assert.equal(seatShare([[null, null, 0], [40, 50, 1]], [5, 5]), undefined);
+});
+
+test("map classes hold every figure, keep order, and cope with ties", () => {
+  const vs = [0, 0, 0, 10, 20, 30, 40, 50, 60, 100, undefined];
+  const { groups, groupOf } = classes(vs);
+  assert.ok(groups.length <= 5);
+  for (const v of vs.filter(Number.isFinite)) { const [lo, hi] = groups[groupOf(v)]; assert.ok(lo <= v && v <= hi); }
+  assert.deepEqual(classes([1, 2, 2, 3]).groups, [[1, 1], [2, 2], [3, 3]]);
+  assert.deepEqual(classes([]).groups, []);
+  assert.equal(classes([...Array(20).fill(100), 1, 2, 3, 4, 5, 6]).groups.at(-1)[1], 100);
 });

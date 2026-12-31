@@ -79,6 +79,17 @@ export function weigh(all, field, criteria, weights) {
   return { ranked, unplaced };
 }
 
+// Percent of a week's trips that need no change. rows: [fastest, direct, share]
+// per person, where share is how much of the district has a direct ride. A
+// direct ride much slower than changing is not one people would take, so it
+// only counts within DIRECT_SLACK minutes of the fastest.
+export const DIRECT_SLACK = 10;
+export function seatShare(rows, days) {
+  if (!rows.length || !rows.every(([any, , share]) => has(any) && has(share))) return undefined;
+  const usable = ([any, direct, share]) => (has(direct) && direct - any <= DIRECT_SLACK ? share : 0);
+  return Math.round((100 * rows.reduce((s, r, i) => s + usable(r) * days[i], 0)) / days.reduce((a, b) => a + b, 0));
+}
+
 // ---------- words ----------
 
 const list = xs => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
@@ -103,6 +114,7 @@ export function formatValue(v, unit) {
   if (!has(v)) return "no figure";
   if (unit === "£") return `£${Math.round(v).toLocaleString("en-GB")}`;
   if (unit === "%") return `${v}%`;
+  if (unit === "zone") return `${v}`;
   return unit === "lines" ? `${v} ${v === 1 ? "line" : "lines"}` : `${v} ${unit}`;
 }
 

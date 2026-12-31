@@ -126,8 +126,9 @@ test("durations", () => {
   assert.deepEqual([0, 59, 60, 61, 385].map(duration), ["0 min", "59 min", "1 h", "1 h 1 min", "6 h 25 min"]);
 });
 
-test("each ranking is explained in exactly one sentence", () => {
-  for (const r of ["total", "fair", "mix"]) assert.equal(explain(r).match(/\./g).length, 1);
+test("each ranking is explained briefly, and the mix says what it leaves out", () => {
+  assert.match(explain("mix"), /nothing about rent/);
+  for (const r of ["total", "fair"]) assert.equal(explain(r).match(/\./g).length, 1);
   assert.match(explain("total", 3), /all your/);
 });
 
@@ -230,5 +231,7 @@ test("the Docker image includes every script the page loads", () => {
   const read = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
   const used = ["index.html", "shared-ui.js", "shared.js"].flatMap(f => [...read(f).matchAll(/["']\.\/([\w-]+\.js)["']/g)].map(m => m[1]));
   assert.ok(used.includes("shared.js") && used.includes("shared-ui.js") && used.includes("mix.js"));
+  assert.match(read("Dockerfile"), /COPY .*shared\.css/);
+  assert.match(read("Dockerfile"), /COPY fonts \/srv\/fonts/);
   for (const f of used) assert.match(read("Dockerfile"), new RegExp(`COPY .*\\b${f.replace(".", "\\.")}\\b`));
 });

@@ -6,7 +6,7 @@ import {
   sharedHash, splitText, strayText, tradeText, tripTime,
 } from "./shared.js";
 import {
-  classes, DEFAULT_WEIGHTS, formatValue, MAX_WEIGHT, minWeight, steadyText, WEIGHT_WORDS, whyText,
+  classes, DEFAULT_WEIGHTS, formatValue, MAX_WEIGHT, minWeight, seatShare, steadyText, WEIGHT_WORDS, whyText,
 } from "./mix.js";
 
 const NAMES = ["A", "B", "C"];
@@ -30,6 +30,8 @@ const FIXED = {
     colors: VIRIDIS, labels: ["<30 min", "30-60", "1-2 h", "2-3 h", "3 h+"],
   },
   trip: { steps: [20, 30, 40, 50], colors: VIRIDIS, labels: ["<20 min", "20-30", "30-40", "40-50", "50+"] },
+  // Steps count down from 100, so the first class is 80% and over.
+  percent: { steps: [20.5, 40.5, 60.5, 80.5], colors: VIRIDIS, labels: ["80-100%", "60-79", "40-59", "20-39", "0-19"] },
   match: { title: "Best match", steps: [11, 26, 51, 76], colors: VIRIDIS, labels: ["1st-10th", "11-25", "26-50", "51-75", "76+"] },
 };
 const range = (from, to, step) => Array.from({ length: (to - from) / step + 1 }, (_, i) => from + i * step);
@@ -52,8 +54,10 @@ export function createShared(ctx) {
   const CRITERIA = [
     { id: "total", ask: "Short trips", better: "low", of: a => a.total, show: a => (isTime(a.average) ? `${duration(a.total)} a week` : "no route") },
     { id: "gap", ask: "An even split", better: "low", of: a => a.gap, show: a => (isTime(a.average) ? `${duration(a.gap)} apart` : "no route") },
+    { id: "seat", ask: "No changes needed", label: "Trips with no change", unit: "%", better: "high", of: a => a.seat, show: a => formatValue(a.seat, "%") },
     ...LAYERS.map(l => ({ ...l, layer: true, of: a => a.place[l.id], show: a => formatValue(a.place[l.id], l.unit) })),
   ];
+  const FACTS = CRITERIA.filter(c => c.unit);   // what is known about a place, beyond the trips
   const criterion = id => CRITERIA.find(c => c.id === id);
   const asked = id => { const t = criterion(id).ask; return t[0].toLowerCase() + t.slice(1); };
   const areaTag = l => (l.area === "postcode district" ? "" : l.area);
@@ -257,21 +261,22 @@ export function createShared(ctx) {
     const who = "abc".indexOf(by);
     if (who >= 0 && who < drawn.length) return step({ ...FIXED.trip, title: `${NAMES[who]}'s trip` }, a => (isTime(a.times[who]) ? a.times[who] : NaN));
     const c = criterion(by);
-    if (!c?.layer) return step(FIXED.average, a => a.average);
-    const { groups, groupOf } = classes(Object.values(c.values)), n = groups.length;
+    if (!c?.unit) return step(FIXED.average, a => a.average);
+    if (c.unit === "%") return { ...step(FIXED.percent, a => (Number.isFinite(c.of(a)) ? 100 - c.of(a) : NaN)), title: c.label };
+    const { groups, groupOf } = classes(Object.values(byCode).map(c.of)), n = groups.length;
     const at = i => Math.round((c.better === "high" ? n - 1 - i : i) * (VIRIDIS.length - 1) / Math.max(1, n - 1));
     const order = groups.map((_, i) => (c.better === "high" ? n - 1 - i : i));
     const short = v => (c.unit === "£" ? (v >= 10000 ? `£${Math.round(v / 1000)}k` : `£${Math.round(v)}`) : `${v}`);
     return {
       title: c.label, colors: order.map(i => VIRIDIS[at(i)]),
-      labels: order.map((i, k) => { const [lo, hi] = groups[i]; return (lo === hi ? short(lo) : `${short(lo)}-${short(hi).replace("£", "")}`) + (k === 0 && c.unit !== "£" ? (c.unit === "%" ? "%" : ` ${c.unit}`) : ""); }),
-      of: a => { const v = a.place[by]; return Number.isFinite(v) ? order.indexOf(groupOf(v)) : -1; },
+      labels: order.map((i, k) => { const [lo, hi] = groups[i]; return (lo === hi ? short(lo) : `${short(lo)}-${short(hi).replace("£", "")}`) + (k === 0 && c.unit !== "£" ? (c.unit === "zone" ? "" : ` ${c.unit}`) : ""); }),
+      of: a => { const v = c.of(a); return Number.isFinite(v) ? order.indexOf(groupOf(v)) : -1; },
     };
   }
   function drawBy() {
     const main = { mix: "your best match", total: "average trip", fair: "weekly gap" }[self.state.rank];
     const options = [["", main], ...(self.state.rank === "mix" ? [["total", "average trip"], ["gap", "weekly gap"]] : []),
-      ...drawn.map((p, i) => ["abc"[i], `${NAMES[i]}'s trip to ${shortName(p.id)}`]), ...LAYERS.map(l => [l.id, l.label.toLowerCase()])];
+      ...drawn.map((p, i) => ["abc"[i], `${NAMES[i]}'s trip to ${shortName(p.id)}`]), ...FACTS.map(l => [l.id, l.label.toLowerCase()])];
     if (!options.some(([id]) => id === self.state.by)) self.state.by = "";
     $("by").innerHTML = options.map(([id, text]) => `<option value="${id}"${id === self.state.by ? " selected" : ""}>${esc(text)}</option>`).join("");
   }
@@ -280,7 +285,7 @@ export function createShared(ctx) {
     const s = scale(), out = new Set(result.excluded.map(a => a.code));
     for (const code in shade) {
       const i = s.of(byCode[code]), grey = out.has(code);
-      shade[code].setStyle(grey ? { fillColor: OUT, fillOpacity: 0.55, opacity: 1 }
+      shade[code].setStyle(grey ? { fillColor: OUT, fillOpacity: 0.28, opacity: 1 }
         : i >= 0 ? { fillColor: s.colors[i], fillOpacity: 1, opacity: 1 } : { fillColor: OUT, fillOpacity: 0, opacity: 0 });
       ctx.highlight(code, false);
     }
@@ -316,10 +321,10 @@ export function createShared(ctx) {
       : a.effects ? `<b>${a.rank}${a.tied ? "=" : ""} of ${result.ranked.length}.</b> ${esc(whyText(a, asked))}` : "";
     return text && `<p style="margin:6px 0 0">${text}</p>`;
   }
-  const facts = a => (LAYERS.length ? `<div class="facts">${LAYERS.map(l => {
-    const v = a.place[l.id];
+  const facts = a => `<div class="facts">${FACTS.map(l => {
+    const v = l.of(a);
     return `<span>${esc(l.label)} <b${v === undefined ? ' class="none"' : ""}>${formatValue(v, l.unit)}</b></span>`;
-  }).join("")}</div>` : "");
+  }).join("")}</div>`;
   // Why it ranks here: points gained or lost against a typical district.
   function reasons(a) {
     if (!a.effects) return "";
@@ -376,9 +381,11 @@ export function createShared(ctx) {
   const total = Object.keys(BASE.districts).length;
   const sources = `<details class="aside"><summary>Where the figures come from</summary>
     <p><b>Trips.</b> TfL Journey Planner, arriving 09:00 on a Monday, median per postcode district, plus any minutes you add to the desk. Open Government Licence v3.0.</p>
+    <p><b>Trips with no change.</b> Share of your week's trips that have a single-seat ride within 10 minutes of the fastest route. Same source.</p>
     ${PLACES.failed ? "<p>The figures about each place could not be loaded. Reload to try again.</p>" : ""}
     ${LAYERS.map(l => `<p><b>${esc(l.label)}.</b> ${esc(l.method)} One figure per ${esc(l.area)}. ${Object.keys(l.values).length} of ${total} districts have one.${l.caveat ? ` ${esc(l.caveat)}` : ""}
-      <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.publisher)}</a>, ${esc(l.licence)}. ${esc(l.period)}.</p>`).join("")}</details>`;
+      <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.publisher)}</a>, ${esc(l.licence)}. ${esc(l.period)}.</p>`).join("")}
+    <p><b>Not here.</b> Rents, sale prices, green space, and night or step-free travel. We have no figures for them, so nothing on this page takes them into account. The listing links are the quickest check on cost.</p></details>`;
   document.addEventListener("toggle", ev => {   // remember what is unfolded across redraws
     const code = ev.target.closest?.(".reason") && ev.target.closest(".card")?.dataset.code;
     if (code) ev.target.open ? opened.add(code) : opened.delete(code);
@@ -404,7 +411,7 @@ export function createShared(ctx) {
         a => (isTime(a.times[i]) ? a.times[i] : Infinity), a => mins(a.times[i]))).join("")}
       ${row("Total a week", a => num(a.total), a => dur(a.total))}${row("Gap a week", a => num(a.gap), a => dur(a.gap))}
       ${self.state.rank === "mix" ? row("Match of 100", a => num(a.match), a => (a.match === undefined ? "n/a" : Math.round(a.match)), "high") : ""}
-      ${LAYERS.map(l => row(`${esc(l.label)}${areaTag(l) ? `<small>${esc(areaTag(l))} figure</small>` : ""}`, a => num(a.place[l.id]), a => formatValue(a.place[l.id], l.unit), l.better)).join("")}</tbody></table>
+      ${FACTS.map(l => row(`${esc(l.label)}${l.layer && areaTag(l) ? `<small>${esc(areaTag(l))} figure</small>` : ""}`, a => num(l.of(a)), l.show, l.better)).join("")}</tbody></table>
       ${pins.length < 2 ? "<p>Pin another area to compare it with this one.</p>"
         : pins.slice(1).map(a => `<p>${esc(tradeText({ ...pins[0], name: pinName(pins[0], pins) }, { ...a, name: pinName(a, pins) }, names()))}</p>`).join("")}
     </section>`;
@@ -477,7 +484,7 @@ export function createShared(ctx) {
     drawn = people.map(p => ({ ...p }));
     const areas = Object.values(BASE.districts).map(d => {
       const rows = people.map(p => data[p.id][d.code] || [null, null, 0, []]);
-      return { code: d.code, name: d.name, times: rows.map((r, i) => tripTime(r[col], people[i].extra)), place: Object.fromEntries(LAYERS.flatMap(l => (d.code in l.values ? [[l.id, l.values[d.code]]] : []))), shares: rows.map(r => r[2]) };
+      return { code: d.code, name: d.name, times: rows.map((r, i) => tripTime(r[col], people[i].extra)), place: Object.fromEntries(LAYERS.flatMap(l => (d.code in l.values ? [[l.id, l.values[d.code]]] : []))), shares: rows.map(r => r[2]), seat: seatShare(rows, people.map(p => p.days)) };
     });
     result = rankAreas(areas, people.map(p => p.days), {
       rank, limits: people.map(p => p.limit), central: rank !== "mix" || self.state.central, criteria: CRITERIA, weights: self.state.weights,

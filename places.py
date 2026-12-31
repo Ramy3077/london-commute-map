@@ -48,6 +48,29 @@ def rail_lines(station):
     return {line for line in station["lines"] if not BUS.match(line)}
 
 
+def fare_zone(text):
+    """TfL writes a station on a boundary as "2/3" or "2+3". It counts as
+    whichever zone is cheaper for the trip, so towards the centre, the lower."""
+    zones = [int(z) for z in re.findall(r"\d+", text or "")]
+    return min(zones) if zones else None
+
+
+def nearest_zone(points, stations, bbox):
+    """Per district: the zone of the station nearest to a typical point. A
+    point nearer to the edge of the box than to any station is in doubt."""
+    zoned = [(s["lat"], s["lng"], fare_zone(s["zone"])) for s in stations if fare_zone(s["zone"])]
+    out = {}
+    for code, pts in points.items():
+        zones = []
+        for p in pts:
+            d, zone = min((km(p, (lat, lng)), z) for lat, lng, z in zoned)
+            if d <= edge_km(p, bbox):
+                zones.append(zone)
+        if zones and len(pts) - len(zones) <= DOUBT_SHARE * len(pts):
+            out[code] = sorted(zones)[(len(zones) - 1) // 2]
+    return out
+
+
 def station_access(points, stations, bbox):
     """Per district: share of points with a station in walking distance, and
     the number of lines a typical point can walk to.
@@ -106,6 +129,9 @@ def station_layers(base, points):
         {"id": "lines", "label": "Lines to fall back on", "ask": "Lines to fall back on", "unit": "lines",
          "better": "high", **source, "values": lines,
          "method": "Number of different lines within 1 km of a typical sample point in the district (median)."},
+        {"id": "zone", "label": "Fare zone", "ask": "A lower fare zone", "unit": "zone",
+         "better": "low", **source, "values": nearest_zone(points, base["stations"], base["bbox"]),
+         "method": "Zone of the nearest station for a typical sample point. A station on a boundary counts as the lower zone."},
     ]
 
 

@@ -124,7 +124,7 @@ export function duration(mins) {
 export function explain(rank, people = 2) {
   const your = people > 2 ? "all your" : "both your";
   return {
-    mix: "Scores every district on what you say matters, from 0 to 100, and puts the best match first.",
+    mix: "Scores every district on what you say matters, from 0 to 100. It knows nothing about rent or prices.",
     total: `Adds up ${your} travel for a whole week, there and back, and puts the lowest total first.`,
     fair: `Puts the smallest gap between your weekly travel times first, skipping anywhere that adds more than ${FAIR_SLACK} minutes to your best possible average trip.`,
   }[rank];
@@ -186,7 +186,7 @@ export function parseShared(hash, knownDests, knownCodes, layers = []) {
     if (people.length >= 2) break;
     if (!people.some(p => p.id === id)) people.push({ id, days: MAX_DAYS, extra: 0, limit: shared });
   }
-  const known = ["total", "gap", ...layers], by = q.get("by");
+  const known = ["total", "gap", "seat", ...layers], by = q.get("by");
   return {
     people,
     rank: RANKS.includes(q.get("rank")) ? q.get("rank") : "total",
