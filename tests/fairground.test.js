@@ -116,8 +116,16 @@ test("links carry stations, and names only when asked", () => {
   const S = { people: [{ station: at("Brixton"), name: "Zoë, & Co" }, { station: at("Earl's Court"), name: "" }], mode: "total" };
   assert.equal(core.writeLink(S, net.stations), "#at=brixton,earls-court&by=total");
   const back = core.readLink(core.writeLink(S, net.stations, true), net.stations);
-  assert.deepEqual(back, { people: [{ station: at("Brixton"), name: "Zoë, & Co" }, { station: at("Earl's Court"), name: "" }], mode: "total", dropped: 0 });
+  assert.deepEqual(back, { people: [{ station: at("Brixton"), name: "Zoë, & Co" }, { station: at("Earl's Court"), name: "" }], mode: "total", pick: null, dropped: 0 });
   net.stations.forEach((s, i) => assert.equal(core.readLink("#at=" + core.slug(s.name), net.stations).people[0].station, i));
+});
+
+test("a link keeps the place someone picked, and survives escaped commas", () => {
+  const S = { people: [{ station: at("Brixton"), name: "" }, { station: at("Stratford"), name: "" }], mode: "fair" };
+  for (const pick of [0, at("Bank"), null]) assert.equal(core.readLink(core.writeLink({ ...S, pick }, net.stations), net.stations).pick, pick);
+  assert.equal(core.readLink("#at=brixton,stratford&meet=nowhere", net.stations).pick, null);
+  assert.equal(core.readLink("#at=brixton&meet=bank", net.stations).pick, null);
+  assert.deepEqual(core.readLink("#at=brixton%2Cstratford", net.stations).people, S.people);
 });
 
 test("damaged links are survived", () => {

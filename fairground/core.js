@@ -140,17 +140,18 @@ export function shortlist(ranked, stations, count = 4, apart = APART_KM) {
 
 // ---------- the link ----------
 
-// #at=brixton,stratford&by=total&names=Ana,Bo — stations always, names only
-// when the person sharing ticks the box for them.
+// #at=brixton,stratford&by=total&meet=bank&names=Ana,Bo — stations always, meet
+// only when someone picked a place other than the best, names only when typed.
 export const slug = name => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/&/g, " and ").replace(/['’.]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export const cleanName = s => String(s ?? "").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, 16);
 
-export function writeLink({ people, mode }, stations, withNames = false) {
+export function writeLink({ people, mode, pick = null }, stations, withNames = false) {
   if (!people.length) return "";
   let out = "#at=" + people.map(p => slug(stations[p.station].name)).join(",");
   if (mode === "total") out += "&by=total";
+  if (pick !== null) out += "&meet=" + slug(stations[pick].name);
   if (withNames && people.some(p => cleanName(p.name)))
     out += "&names=" + people.map(p => encodeURIComponent(cleanName(p.name))).join(",");
   return out;
@@ -163,17 +164,20 @@ export function readLink(hash, stations) {
     const i = part.indexOf("=");
     if (i > 0) get[part.slice(0, i)] ??= part.slice(i + 1);
   }
+  // Some messaging apps escape the commas.
+  const at = (get.at ?? "").replace(/%2C/gi, ",");
   const names = (get.names ?? "").split(",").map(s => {
     try { return cleanName(decodeURIComponent(s)); } catch { return ""; }
   });
   const people = [];
   let dropped = 0;
-  (get.at ? get.at.split(",") : []).forEach((s, i) => {
+  (at ? at.split(",") : []).forEach((s, i) => {
     const station = bySlug.get(s.toLowerCase());
     if (station === undefined || people.length === MAX_PEOPLE) dropped++;
     else people.push({ station, name: names[i] || "" });
   });
-  return { people, mode: get.by === "total" ? "total" : "fair", dropped };
+  const pick = people.length >= MIN_PEOPLE ? bySlug.get(get.meet) ?? null : null;
+  return { people, mode: get.by === "total" ? "total" : "fair", pick, dropped };
 }
 
 // ---------- search ----------

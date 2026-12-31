@@ -92,6 +92,7 @@ h3 { font-size: 16px; font-weight: 700; margin: 26px 0 10px; }
 .add { margin-top: 14px; width: 100%; min-height: 48px; border: 2px dashed var(--edge); border-radius: 10px; background: none; font-weight: 700; }
 .add:hover { border-color: var(--soft); }
 .note { font-size: 13.5px; color: var(--soft); margin-top: 12px; }
+.lost { margin: 0 0 14px; color: var(--lamp); }
 
 .others { display: grid; gap: 6px; }
 .other { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; background: var(--rise); border: 0; border-radius: 10px; padding: 11px 14px 9px; text-align: left; }
