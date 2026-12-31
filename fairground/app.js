@@ -10,7 +10,7 @@ const { LETTERS, MAX_PEOPLE } = core;
 
 let net, graph, map;
 const trips = new Map(), strands = new Map();
-const S = { people: [], mode: "fair", pick: null, t: 0, settle: 1, race: 0 };
+const S = { people: [], mode: "fair", pick: null, lost: 0, t: 0, settle: 1, race: 0 };
 let result = null;      // { minutes, fair, total, list, place, now }
 
 const nameOf = s => net.stations[s].name;
@@ -27,6 +27,7 @@ function solve() {
   const fair = core.rank(minutes, "fair"), total = core.rank(minutes, "total");
   const ranked = S.mode === "fair" ? fair : total;
   const list = core.shortlist(ranked, net.stations);
+  if (S.pick === ranked[0].station) S.pick = null;
   const place = S.pick ?? ranked[0].station;
   result = { minutes, fair: fair[0], total: total[0], best: ranked[0], list, now: core.score(minutes, place), place };
   // A lamp is as bright as a place is good: full for the best, out at ten
@@ -188,6 +189,8 @@ function render() {
   $("replay").hidden = !r || still.matches; $("zoomFit").hidden = !n;
   $("addMore").hidden = n >= MAX_PEOPLE;
   $("addMore").textContent = n === 1 ? "Add the next person" : "Add someone";
+  $("lost").hidden = !S.lost;
+  $("lost").textContent = lostText();
   $("crewTitle").textContent = n === 1 ? "One so far" : "Everyone's journey";
 
   // People keep their row between renders, so bulbs move rather than blink.
@@ -265,33 +268,35 @@ function render() {
   }
 }
 
+const lostText = () => (S.lost ? `${S.lost === 1 ? "One person" : `${S.lost} people`} in that link had to be left out. This takes up to ${MAX_PEOPLE} people, from stations in inner London.` : "");
+
 let sayId;
 function say(text) { clearTimeout(sayId); sayId = setTimeout(() => { $("live").textContent = text; }, 250); }
-function sayAnswer() {
-  if (!result) return;
+function sayAnswer(lead = "") {
+  if (!result) return lead && say(lead);
   const r = result, who = S.people.filter((_, i) => r.now.each[i] === r.now.worst).map(p => p.name || nameOf(p.station));
-  say(`${$("kicker").textContent} ${nameOf(r.place)}. Longest journey about ${mins(r.now.worst)}, from ${who.join(" and ")}.`);
+  say(`${lead} ${$("kicker").textContent} ${nameOf(r.place)}. Longest journey about ${mins(r.now.worst)}, from ${who.join(" and ")}.`);
 }
 
 // ---------- changing things ----------
 
 const keepLink = () => history.replaceState(null, "", core.writeLink(S, net.stations) || location.pathname + location.search);
 
-function changed({ run = false, frame = true } = {}) {
+function changed({ run = false, frame = true, lead } = {}) {
   solve(); stopRace(); syncTokens(); render(); keepLink();
   if (frame) frameAll();
   if (run) race(); else redraw();
-  sayAnswer();
+  sayAnswer(lead);
 }
 const freeCrew = () => LETTERS.split("").findIndex((_, i) => !S.people.some(p => p.crew === i));
 function add(station, name = "") {
   if (S.people.length >= MAX_PEOPLE) return;
   S.people.push({ station, name, crew: freeCrew() });
-  S.pick = null;
+  S.pick = null; S.lost = 0;
 }
 function remove(p) {
   p.el?.remove(); p.row?.remove();
-  S.people = S.people.filter(q => q !== p); S.pick = null;
+  S.people = S.people.filter(q => q !== p); S.pick = null; S.lost = 0;
   changed();
 }
 function move(p, station, opts) { p.station = station; S.pick = null; changed(opts); }
@@ -538,8 +543,8 @@ async function start() {
     S.people.forEach(p => { p.el?.remove(); p.row?.remove(); });
     S.people = []; S.mode = link.mode; S.pick = null;
     link.people.forEach(p => add(p.station, p.name));
-    changed({ run: true });
-    if (link.dropped) say(`${link.dropped} stations in that link weren't recognised.`);
+    S.pick = link.pick; S.lost = link.dropped;
+    changed({ run: true, lead: lostText() });
   };
   addEventListener("hashchange", open);
   still.addEventListener("change", settleNow);
