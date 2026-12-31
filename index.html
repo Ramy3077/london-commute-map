@@ -198,7 +198,7 @@
       </div>
       <div class="hint" id="routeHint">Fastest journey, changes allowed.</div>
 
-      <label class="check"><input type="checkbox" id="showStations" checked> Stations (outline colour shows zone: dark 1, blue 2, grey 3+)</label>
+      <label class="check" id="stationsRow"><input type="checkbox" id="showStations" checked> Stations (outline colour shows zone: dark 1, blue 2, grey 3+)</label>
 
       <div id="compare"></div>
       <h2 id="listTitle" tabindex="-1">Districts, fastest first</h2>
@@ -362,7 +362,7 @@ function buildStations() {
   }
   showStations();
 }
-// Shared mode starts with stations off, so 250 dots do not hide small districts.
+// Shared mode has no stations, so 250 dots do not hide small districts.
 const stationsOn = { solo: true, shared: false };
 function showStations() {
   const on = $("showStations").checked = stationsOn[state.mode];

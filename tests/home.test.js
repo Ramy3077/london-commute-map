@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { costNote, figure, justOver, justOverText, nearestText, outText, readBudget, shareText, THIN_SALES } from "../home.js";
 
 const FLAT = { id: "flat", cost: "buy", unit: "£", values: { A: 450000, B: 770000 }, counts: { A: 365, B: 11, C: 4, D: 0, E: 1 }, middle: { A: [370000, 570000], B: [590000, 1180000] }, short: "Sale prices are for 2025." };
-const RENT = { id: "renttwo", cost: "rent", unit: "£", values: { A: 2443, N4: 2524 }, boroughs: { A: ["Tower Hamlets", 99], N4: ["Hackney", 50] }, short: "Rent is a borough average." };
+const RENT = { id: "renttwo", cost: "rent", unit: "£", values: { A: 2443, N4: 2410, E2: 2460 }, boroughs: { A: [["Tower Hamlets", 99]], N4: [["Hackney", 50], ["Haringey", 33], ["Islington", 17]], E2: [["Tower Hamlets", 79], ["Hackney", 21]] }, short: "Rent is a borough average." };
 
 test("a sale price always comes with its number of sales", () => {
   assert.deepEqual(figure(FLAT, "A"), { value: 450000, thin: false, text: "£450,000", note: "365 sales", detail: "Half sold for between £370,000 and £570,000." });
@@ -19,8 +19,9 @@ test("a price from few sales looks unsure, and too few gives none", () => {
 test("rent names its borough, and says when the district is split between several", () => {
   assert.equal(figure(RENT, "A").note, "Tower Hamlets average");
   assert.equal(figure(RENT, "A").thin, false);
-  assert.ok(figure(RENT, "N4").thin);
-  assert.match(figure(RENT, "N4").note, /Hackney average, but only 50% of homes sold here are in it/);
+  const n4 = figure(RENT, "N4"), e2 = figure(RENT, "E2");
+  assert.deepEqual([n4.thin, n4.text, n4.note], [true, "about £2,410 a month", "Weighted average: 50% Hackney, the rest Haringey and Islington"]);
+  assert.deepEqual([e2.thin, e2.note], [false, "Weighted average: 79% Tower Hamlets, the rest Hackney"]);   // mostly in one
   assert.equal(figure(RENT, "EC3N").text, "no figure");
 });
 
@@ -32,7 +33,8 @@ test("a place that drops out says why, in numbers, for every rule it breaks", ()
   assert.match(outText([{ why: "limit", who: 0, by: 1 }, { why: "budget", by: 143 }], people, cost), /A's trip.*A 2-bed/);
   assert.equal(outText([{ why: "budget", by: 20000 }], people, { home: "flat", figure: figure(FLAT, "B") }),
     "The typical flat sold for about £770,000, £20,000 over your budget. That rests on only 11 sales.");
-  assert.match(outText([{ why: "budget", by: 24 }], people, { home: "renttwo", figure: figure(RENT, "N4") }), /Only 50% of homes sold here are in Hackney/);
+  assert.equal(outText([{ why: "budget", by: 24 }], people, { home: "renttwo", figure: figure(RENT, "N4") }),
+    "A 2-bed averages about £2,410 a month, £24 over your budget. That is a weighted average: 50% Hackney, the rest Haringey and Islington.");
   assert.match(outText([{ why: "central" }], people, cost), /left out/);
 });
 

@@ -35,8 +35,11 @@ Rents, prices and parks were fetched on 31 December 2026 by `scripts/fetch_open_
 ## How each figure is worked out, and what to watch
 
 **Rent**
-- A district shows the average rent of the borough where most of its 2025 sales were. Every district in a borough therefore shows the same rent.
-- 18 districts have under 75% of their sales in that borough. N4 is 50% Hackney. The page says so and treats the figure as thin.
+- A district shows its borough's average rent, so districts wholly inside one borough all show the same figure.
+- 51 districts span boroughs. They get the average of those boroughs' rents, weighted by how many of the district's 2025 home sales were in each, rounded to £10 and marked "about". E20 is 51% Newham, 39% Hackney and 11% Waltham Forest, so its 1-bed rent is about £1,770, not Newham's £1,649.
+- Homes sold are a stand-in for homes rented, because the rent data has no split below borough.
+- A borough with under 5% of a district's sales is left out. If boroughs without a rent figure hold over 25% of the sales, the district has no rent.
+- 18 districts have under 75% of their sales in one borough. Their rent is drawn as thin.
 - ONS covers existing tenancies as well as new lets, so a home on the market now may cost more.
 - ONS publishes no figure for the City of London, so EC1A, EC2R, EC3N and EC4Y have none.
 
@@ -50,7 +53,7 @@ Rents, prices and parks were fetched on 31 December 2026 by `scripts/fetch_open_
 - Only sites that OS calls a public park or garden count. Playing fields, woods and some marshes and commons do not. A railway or river can make the real walk longer.
 
 **Budget**
-- It is one amount for the household. It is compared with the borough's average rent or the district's median price, so cheaper homes exist in places that drop out, and dearer ones in places that stay.
+- It is one amount for the household. It is compared with the average rent or the district's median price, so cheaper homes exist in places that drop out, and dearer ones in places that stay.
 - It does not include bills, council tax, fares, a deposit or a mortgage.
 - With a budget set, a district with no cost figure is listed as not placed. It is not assumed to fit.
 

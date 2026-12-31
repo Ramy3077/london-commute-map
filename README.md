@@ -33,8 +33,8 @@ Pick **Living together** and choose a destination for each of two or three peopl
 
 You can weigh short trips, an even split, trips with no change, lower rent or price, and a park within a walk. A station within a walk, lines to fall back on, and a lower fare zone are folded under "Stations and fares".
 
-- **Your home and budget:** choose what you would share (rent a 1, 2, 3 or 4-bed, or buy a flat or a house) and the most you would pay together. Places whose borough average rent, or district median price, is over it drop out.
-- **What dropped out, and why:** every place that misses a limit is listed with the reason in numbers. If nothing fits, the page gives the smallest change that would let somewhere in.
+- **Your home and budget:** choose what you would share (rent a 1, 2, 3 or 4-bed, or buy a flat or a house) and the most you would pay together. Places whose average rent (by borough), or district median price, is over it drop out.
+- **What dropped out, and why:** every place that misses a limit has the reason in numbers, ten at a time with those just over budget first. If nothing fits, the page gives the smallest change that would let somewhere in.
 - **Thin data looks thin:** a price from 10 to 29 sales is rounded, marked "about", and pale on the map. Under 10 sales there is no figure. Every price shows its number of sales.
 - **City and West End:** these postcodes start left out of every ranking, because few people look for a home there. One tick box brings them back.
 - **Why it ranks here:** every card says what helps and what holds it back, in points against a typical district. The points add up to how far its score is from a typical district's.
@@ -51,7 +51,7 @@ Where each figure comes from, and what is missing, is in [docs/living-together.m
 
 ### Limits of the shared view
 
-- **Rent is one average per borough.** It covers people already renting as well as new lets, so a home on the market now may cost more. Some districts span boroughs, and the page says so where it matters.
+- **Rent is one average per borough.** It covers people already renting as well as new lets, so a home on the market now may cost more. A district that spans boroughs gets their average, weighted by where its homes were sold, and the page says so.
 - **Sale prices are for 2025.** Late sales may still be missing. A median mixes homes of every size.
 - **The budget covers rent or price only.** Bills, council tax and fares are not in it. There is nothing on night or step-free travel either.
 - **Station figures lean against south-east London.** Stations served only by National Rail are not in the TfL list, so these figures start switched off.

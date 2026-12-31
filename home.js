@@ -35,8 +35,10 @@ export function figure(layer, code) {
   }
   if (layer.cost === "rent") {
     if (value === undefined) return { text: "no figure", note: "", thin: true };
-    const [name, percent] = borough, split = percent < SPLIT;
-    return { value, thin: split, borough: name, percent, text: `${pounds(value)} a month`, note: split ? `${name} average, but only ${percent}% of homes sold here are in it` : `${name} average` };
+    const [[name, percent], ...others] = borough, rest = others.map(([b]) => b);
+    if (!rest.length) return { value, thin: false, text: `${pounds(value)} a month`, note: `${name} average`, where: ` across ${name}` };
+    const mix = `${percent}% ${name}, the rest ${[rest.slice(0, -1).join(", "), rest.at(-1)].filter(Boolean).join(" and ")}`;
+    return { value, thin: percent < SPLIT, text: `about ${pounds(value)} a month`, note: `Weighted average: ${mix}`, where: "", mix };
   }
   if (value === undefined) return { text: "no figure", note: "", thin: true };
   return { value, thin: false, text: null, note: layer.names?.[code] ?? "" };
@@ -50,7 +52,7 @@ export function outText(outs, people, cost) {
     if (why === "budget") {
       const f = cost.figure;
       return cost.home.startsWith("rent")
-        ? `${homeName(cost.home)[0].toUpperCase()}${homeName(cost.home).slice(1)} averages ${f.text} across ${f.borough}, ${pounds(by)} over your budget.${f.thin ? ` Only ${f.percent}% of homes sold here are in ${f.borough}, so it is worth a check.` : ""}`
+        ? `${homeName(cost.home)[0].toUpperCase()}${homeName(cost.home).slice(1)} averages ${f.text}${f.where}, ${pounds(by)} over your budget.${f.mix ? ` That is a weighted average: ${f.mix}.` : ""}`
         : `The typical ${cost.home} sold for ${f.text}, ${pounds(by)} over your budget.${f.thin ? ` That rests on ${f.note}.` : ""}`;
     }
     if (why === "far") return `Adds ${Math.round(by)} min to your best possible average trip.`;

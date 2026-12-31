@@ -99,7 +99,7 @@ export function createShared(ctx) {
     <div id="people" role="group" aria-label="Who goes where, and how often"></div>
     <div class="who home" id="home"${COSTS.length ? "" : " hidden"}><span class="chip" aria-hidden="true">£</span>
       <select id="homeType" aria-label="The home you would share">${[["rent", "Rent"], ["buy", "Buy"]].map(([kind, verb]) => `<optgroup label="${verb}">${COSTS.filter(l => l.cost === kind).map(l =>
-        `<option value="${l.id}">${verb} ${{ rentone: "a 1-bed", renttwo: "a 2-bed", rentthree: "a 3-bed", rentfour: "a 4-bed or larger", flat: "a flat", house: "a house" }[l.id]}</option>`).join("")}</optgroup>`).join("")}</select>
+        `<option value="${l.id}">${verb} ${{ rentone: "a 1-bed", renttwo: "a 2-bed", rentthree: "a 3-bed", rentfour: "a 4-bed+", flat: "a flat", house: "a house" }[l.id]}</option>`).join("")}</optgroup>`).join("")}</select>
       <div class="also"><label>up to £ <input id="budget" inputmode="numeric" autocomplete="off" placeholder="no limit"></label><span id="budgetNote"></span></div></div>
     <div class="row" style="margin-top:8px"><button class="text" id="addPerson">Add a third person</button><button class="share" id="copyLink">Share this</button></div>
     <div class="link" id="linkBox" hidden><input id="linkText" readonly aria-label="Link to this view" class="mini"></div>
@@ -107,16 +107,16 @@ export function createShared(ctx) {
     <div class="seg" role="group" aria-label="Rank districts by">
       <button data-rank="mix">Weigh it up</button><button data-rank="total">Shortest total</button><button data-rank="fair">Fairest split</button>
     </div>
-    <p class="why" id="why"></p><div id="dockSlot"></div>
+    <div id="dockSlot"></div>
     <label class="check"><input type="checkbox" id="central"> Include the City and West End</label>`;
-  $("map").insertAdjacentHTML("afterend", `<section class="dock" id="dock" aria-label="What matters to you"><details open><summary>What matters to you</summary>
+  const narrow = globalThis.matchMedia?.("(max-width: 760px)");
+  $("map").insertAdjacentHTML("afterend", `<section class="dock" id="dock" aria-label="What matters to you"><details${narrow?.matches ? "" : " open"}><summary><span>What matters to you<small id="weighed"></small></span></summary>
     <div id="weights"></div><p class="heed" id="weighNote"></p></details></section>`);
   $("legendTitle").insertAdjacentHTML("beforebegin", '<label class="by">Colour by <select id="by"></select></label>');
   $("cards").insertAdjacentHTML("beforebegin", '<p class="heed" id="heed"></p>');
   $("cards").insertAdjacentHTML("afterend", '<div id="after"></div>');
 
   // The priorities sit on the map where there is room, and right under it on a phone.
-  const narrow = globalThis.matchMedia?.("(max-width: 760px)");
   const placeDock = () => (narrow.matches ? $("dockSlot").append($("dock")) : $("map").after($("dock")));
   if (narrow) { placeDock(); narrow.addEventListener("change", () => { placeDock(); if (result && ctx.state.mode === "shared") paint(); }); }
 
@@ -146,6 +146,7 @@ export function createShared(ctx) {
     }
     if (folded.some(c => w[c.id] > 0)) $("moreWeights").open = true;   // nothing that counts stays hidden
     $("central").checked = self.state.central;
+    $("weighed").textContent = CRITERIA.filter(c => w[c.id] > 0).map((c, i) => (i ? asked(c.id) : c.ask)).join(", ");   // read while folded
     $("dock").hidden = self.state.rank !== "mix";
   }
   $("weights").addEventListener("input", ev => {
@@ -382,10 +383,8 @@ export function createShared(ctx) {
   const layerOf = id => PLACES.layers.find(l => l.id === id);
   function facts(a) {
     const home = costLayer(), { weights, rank, by } = self.state;
-    // Renting, you see the rent and what flats sell for. Buying, just the price.
-    const costs = !home ? [] : home.cost === "rent" ? [home, layerOf("flat")] : [home];
     const rest = LAYERS.filter(l => !FOLDED.includes(l.id) || (rank === "mix" && weights[l.id] > 0) || by === l.id);
-    return `<div class="facts">${costs.map(l => fact(l, a)).join("")}<div class="fact"><span>Trips with no change</span> <b>${formatValue(a.seat, "%")}</b></div>${rest.map(l => fact(l, a)).join("")}</div>`;
+    return `<div class="facts">${home ? fact(home, a) : ""}<div class="fact"><span>Trips with no change</span> <b>${formatValue(a.seat, "%")}</b></div>${rest.map(l => fact(l, a)).join("")}</div>`;
   }
   // Why it ranks here: points gained or lost against a typical district.
   function reasons(a) {
@@ -399,9 +398,9 @@ export function createShared(ctx) {
   function notes(a) {
     const out = [];
     if (a.unbeaten) out.push(drawn.length > 2 ? "Nowhere is quicker for all of you" : "Nowhere is quicker for both of you");
-    if (BASE.districts[a.code].stray) out.push(strayText(BASE.districts[a.code].stray));
     if (partial[a.code]) out.push("Only part of this district is on the map");
-    if (self.state.rank === "mix" && self.state.weights.cost > 0 && costLayer() && figure(costLayer(), a.code).thin) out.push("Its place rests on a thin cost figure");
+    if (BASE.districts[a.code].stray) out.push(strayText(BASE.districts[a.code].stray));
+    else if (self.state.rank === "mix" && self.state.weights.cost > 0 && costLayer() && figure(costLayer(), a.code).thin) out.push("Its place rests on a thin cost figure");
     a.shares.forEach((s, i) => { if (ctx.state.route === "direct" && s < PATCHY) out.push(`Direct for ${NAMES[i]} from only ${Math.round(s * 100)}% of the area`); });
     return out.length ? `<div class="badges">${out.map(t => `<span class="badge">${t}</span>`).join("")}</div>` : "";
   }
@@ -436,10 +435,11 @@ export function createShared(ctx) {
     box.innerHTML = n ? ranked.slice(0, shown).map(card).join("") + (left > 0 ? `<button class="mini more" id="more">Show ${Math.min(PAGE, left)} more</button>` : "")
       : `<p class="loading-msg">${!result.excluded.length && !unplaced.length ? "Nowhere on the map has a direct ride for everyone. Try All routes."
         : result.excluded.length ? nearestText(closest) : "Nowhere has figures for everything you set."}</p>`;
+    const line = a => `<p><b>${esc(a.name)} ${esc(areaOf(a.code).label)}.</b> ${esc(why(a))}</p>`;
     const near = a => justOver(a, self.state.budget);
     const gone = result.excluded.filter(a => !a.outs.some(o => o.why === "central")).sort((a, b) => near(b) - near(a)), central = result.excluded.length - gone.length;
     $("after").innerHTML = (gone.length ? `<details class="aside"><summary>${gone.length} dropped out, and why</summary>
-        ${gone.map(a => `<p><b>${esc(a.name)} ${esc(areaOf(a.code).label)}.</b> ${esc(why(a))}</p>`).join("")}${central ? `<p>The ${central} City and West End districts you left out are not listed here.</p>` : ""}</details>` : "")
+        ${gone.slice(0, PAGE).map(line).join("")}${gone.length > PAGE ? `<button class="mini more" id="moreGone">Show the other ${gone.length - PAGE}</button><div id="goneRest" tabindex="-1" hidden>${gone.slice(PAGE).map(line).join("")}</div>` : ""}${central ? `<p>The ${central} City and West End districts you left out are not listed here.</p>` : ""}</details>` : "")
       + (unplaced.length ? `<details class="aside"><summary>${unplaced.length} not placed: no figure for something you set</summary>
         <p>We leave these out of the order instead of guessing. ${names_(unplaced)}.</p></details>` : "")
       + (unreachable.length ? `<details class="aside"><summary>${unreachable.length} left out: someone has ${ctx.state.route === "direct" ? "no direct ride" : "no route"}</summary><p>${names_(unreachable)}.</p></details>` : "")
@@ -534,6 +534,10 @@ export function createShared(ctx) {
       $("cards").querySelectorAll("[data-stop]")[from]?.focus();
       return;
     }
+    if (ev.target.id === "moreGone") {
+      ev.target.hidden = true; $("goneRest").hidden = false; $("goneRest").focus();
+      return;
+    }
     const el = ev.target.closest("#cards .card.s");
     if (ev.target.closest(".name") && el) ctx.zoomTo(el.dataset.code);
   }, true);   // capture: Leaflet stops clicks inside popups from bubbling
@@ -551,9 +555,8 @@ export function createShared(ctx) {
   }
   self.update = () => {
     const { people, rank, lost } = self.state, col = ctx.state.route === "direct" ? 1 : 0;
-    panel.querySelectorAll("[data-rank]").forEach(b => b.setAttribute("aria-pressed", b.dataset.rank === rank));
+    panel.querySelectorAll("[data-rank]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.rank === rank); b.title = explain(b.dataset.rank, people.length); });
     drawWeights();
-    $("why").textContent = explain(rank, people.length);
     $("lost").innerHTML = lost?.length ? `<p class="notice" role="note">This link also weighs something this map has no data for (${esc(lost.join(", "))}), so the order here may differ from the one you were sent.</p>` : "";
     if (!COSTS.length && self.state.budget) $("lost").innerHTML += `<p class="notice" role="note">Rents and prices could not be loaded, so your budget is not applied. Reload to try again.</p>`;
     $("linkBox").hidden = true;

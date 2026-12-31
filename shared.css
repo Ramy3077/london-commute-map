@@ -44,7 +44,6 @@
 .share { height: 36px; padding: 0 16px; border: 0; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font: 600 13.5px/1 var(--body); cursor: pointer; }
 .share:active { transform: scale(.97); }
 .link { display: flex; margin-top: 8px; } .link[hidden] { display: none; } .link input { flex: 1; }
-.why { font-size: 13px; color: var(--dim); margin-top: 8px; }
 .notice { font-size: 13px; border-left: 3px solid var(--hurt); padding: 4px 0 4px 10px; margin-top: 10px; }
 
 .heed { font-size: 13px; color: var(--dim); } .heed:empty { display: none; }
@@ -57,6 +56,7 @@
 .dock summary::-webkit-details-marker { display: none; }
 .dock summary::after { content: "Hide"; font: 13px var(--body); color: var(--dim); }
 .dock details:not([open]) > summary::after { content: "Show"; }
+.dock summary small { display: none; }
 .dock .more-weights { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 7px; }
 .dock .more-weights summary { font: 600 13px/1.4 var(--body); }
 .weight { display: grid; grid-template-columns: 132px minmax(0, 1fr) 46px; gap: 8px; align-items: center; min-height: 32px; font-size: 13px; line-height: 1.25; }
@@ -70,6 +70,7 @@
 .together .key > b { display: none; }
 .by { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); }
 .by select { flex: 1; min-width: 0; height: 32px; border: 0; background: none; color: var(--text); font: 650 14px var(--display); cursor: pointer; }
+.together :is(#routeHint, #stationsRow) { display: none; }
 :root:not(.together) :is(.by, .dock, #after, #heed) { display: none; }
 
 /* ---------- the list ---------- */
@@ -107,7 +108,7 @@
 .more { width: 100%; height: 46px; font-weight: 600; color: var(--accent); }
 .aside { font-size: 13px; color: var(--dim); margin-top: 12px; }
 .aside summary { cursor: pointer; color: var(--text); font-weight: 600; }
-.aside p { margin-top: 6px; } .aside a { color: var(--accent); }
+.aside p, .aside .more { margin-top: 6px; } .aside a { color: var(--accent); }
 
 /* ---------- side by side ---------- */
 .cmp { border: 1.5px solid var(--accent); border-radius: 14px; padding: 12px 14px; margin-top: 18px; }
@@ -149,5 +150,8 @@
   .s .name { padding: 8px 0; }
   .text { min-height: 44px; }
   .reason summary, .aside summary, .dock summary { padding: 10px 0; }
-  .dock { padding: 4px 14px 10px; }
+  .dock { padding: 4px 14px; }
+  .dock details:not([open]) > summary small { display: block; font: 13px/1.35 var(--body); color: var(--dim); margin-top: 2px; }
+  .home .also { display: contents; } .home > select { grid-column: 2; } .home label { font-size: 13px; color: var(--dim); }
+  .home input { width: 84px; } #budgetNote { grid-column: 2 / -1; font-size: 13px; color: var(--dim); margin-top: -4px; }
 }

@@ -174,14 +174,27 @@ def latest_rents(rows):
 
 
 def boroughs(sales):
-    """Which borough most sales in a district fall in, and what percent of them."""
-    out = {}
-    for code, rows in sales.items():
-        count = Counter(r["borough"].replace("CITY OF WESTMINSTER", "WESTMINSTER") for r in rows)
-        if count:
-            name, n = count.most_common(1)[0]
-            out[code] = (name, round(100 * n / len(rows)))
-    return out
+    """How many of a district's sales are in each borough, most first."""
+    return {code: Counter(r["borough"].replace("CITY OF WESTMINSTER", "WESTMINSTER") for r in rows).most_common()
+            for code, rows in sales.items() if rows}
+
+
+SLIVER = 0.05   # a borough holding less of a district than this is left out of its rent
+
+
+def blend(parts, rents, key):
+    """The rent of a district, and [(borough, percent of its sales)] it rests
+    on. A district in several boroughs gets their average, weighted by sales.
+    None when too many of its sales are where there is no rent figure."""
+    total = sum(n for _, n in parts)
+    known = [(b, n) for b, n in parts if key in rents.get(b, {})]
+    if sum(n for _, n in known) < (1 - DOUBT_SHARE) * total:
+        return None
+    used = [(b, n) for b, n in known if n >= SLIVER * total]
+    value = round(sum(rents[b][key] * n for b, n in used) / sum(n for _, n in used))
+    if len(used) > 1:
+        value = int(value / 10 + 0.5) * 10   # an estimate, so no false precision
+    return value, [[title(b), round(100 * n / total)] for b, n in used]
 
 
 def title(name):
@@ -191,19 +204,20 @@ def title(name):
 def rent_layers(rents, month, homes_in, fetched):
     layers = []
     for key, beds, label in HOMES:
-        known = {c: b for c, b in homes_in.items() if key in rents.get(b[0], {})}
+        known = {c: got for c, parts in homes_in.items() if (got := blend(parts, rents, key))}
         layers.append({
             "id": key, "cost": "rent", "label": label, "ask": "Lower rent", "unit": "£", "better": "low",
             "area": "borough", "source": "ONS Price Index of Private Rents",
             "publisher": "Office for National Statistics",
             "url": "https://www.ons.gov.uk/economy/inflationandpriceindices/datasets/priceindexofprivaterentsukmonthlypricestatistics",
             "licence": OGL, "period": f"{month:%B %Y}", "fetched": fetched,
-            "method": "Average monthly rent in the borough where most of the district's sales are.",
+            "method": "Average monthly rent of the borough. A district in several boroughs gets their average, weighted by "
+                      "how many of its 2025 home sales were in each. Boroughs with under 5% of the sales are left out.",
             "caveat": "It covers people already renting as well as new lets, so a home on the market now may cost more. "
-                      "The City of London has no figure.",
+                      "Homes sold are a stand-in for homes rented. The City of London has no figure.",
             "short": "Rent is a borough average that includes existing tenancies, so homes on the market may cost more.",
-            "values": {c: rents[b[0]][key] for c, b in known.items()},
-            "boroughs": {c: [title(b[0]), b[1]] for c, b in known.items()},
+            "values": {c: value for c, (value, _) in known.items()},
+            "boroughs": {c: parts for c, (_, parts) in known.items()},
         })
     return layers
 

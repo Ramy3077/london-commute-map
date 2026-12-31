@@ -61,20 +61,31 @@ def test_rents_come_from_the_newest_month_and_gaps_stay_gaps():
         ["1", "row", "46327", "Hackney", "2000.4", "2524", "[x]", ""]])
     assert (month.year, month.month) == (2026, 11)
     assert rents == {"HACKNEY": {"rentone": 2000, "renttwo": 2524}}
-    layers = {x["id"]: x for x in places.rent_layers(rents, month, {"N4": ("HACKNEY", 50), "EC3N": ("CITY OF LONDON", 90)}, "2026-12-31")}
+    layers = {x["id"]: x for x in places.rent_layers(rents, month, {"N4": [("HACKNEY", 50)], "EC3N": [("CITY OF LONDON", 90), ("HACKNEY", 10)]}, "2026-12-31")}
     assert layers["renttwo"]["values"] == {"N4": 2524} and layers["rentthree"]["values"] == {}
-    assert layers["renttwo"]["boroughs"] == {"N4": ["Hackney", 50]} and layers["renttwo"]["area"] == "borough"
+    assert layers["renttwo"]["boroughs"] == {"N4": [["Hackney", 100]]} and layers["renttwo"]["area"] == "borough"
 
 
 def sale(price, type="F", category="A", outcode="E4", sector="9", borough="WALTHAM FOREST"):
     return {"price": str(price), "type": type, "category": category, "outcode": outcode, "sector": sector, "borough": borough}
 
 
-def test_the_borough_is_where_most_sales_are():
+def test_sales_are_counted_per_borough():
     rows = [sale(1, borough="HACKNEY")] * 3 + [sale(1, borough="CITY OF WESTMINSTER")]
-    assert places.boroughs({"N4": rows, "X": []}) == {"N4": ("HACKNEY", 75)}
-    assert places.boroughs({"W1": rows[3:]}) == {"W1": ("WESTMINSTER", 100)}
+    assert places.boroughs({"N4": rows, "X": []}) == {"N4": [("HACKNEY", 3), ("WESTMINSTER", 1)]}
     assert places.title("KENSINGTON AND CHELSEA") == "Kensington and Chelsea"
+
+
+def test_a_split_district_gets_the_sales_weighted_rent():
+    rents = {"NEWHAM": {"r": 1649}, "HACKNEY": {"r": 2025}, "WALTHAM FOREST": {"r": 1435}, "CITY OF LONDON": {}}
+    # E20's real counts: 48 x 1649, 37 x 2025, 10 x 1435, over 95
+    assert places.blend([("NEWHAM", 48), ("HACKNEY", 37), ("WALTHAM FOREST", 10)], rents, "r") == (
+        1770, [["Newham", 51], ["Hackney", 39], ["Waltham Forest", 11]])
+    # Under 5% is ignored, so the borough's own figure stands
+    assert places.blend([("NEWHAM", 96), ("HACKNEY", 4)], rents, "r") == (1649, [["Newham", 96]])
+    # A borough with no figure is left out, until it is over a quarter of the sales
+    assert places.blend([("HACKNEY", 75), ("CITY OF LONDON", 25)], rents, "r") == (2025, [["Hackney", 75]])
+    assert places.blend([("HACKNEY", 74), ("CITY OF LONDON", 26)], rents, "r") is None
 
 
 def test_sector_codes_get_only_their_own_sales():

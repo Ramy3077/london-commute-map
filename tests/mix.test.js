@@ -120,7 +120,10 @@ test("every layer in places.json says what it is, where it came from and how fin
       assert.equal(c in l.values, l.counts[c] >= 10, `${l.id} ${c}: ${l.counts[c]}`);
       if (c in l.values) assert.ok(l.middle[c][0] <= l.middle[c][1]);
     }
-    if (l.cost === "rent") for (const c in l.values) assert.ok(l.boroughs[c][1] > 0 && l.boroughs[c][1] <= 100);
+    if (l.cost === "rent") for (const c in l.values) {
+      const share = l.boroughs[c].reduce((sum, [, percent]) => sum + percent, 0);
+      assert.ok(share >= 74 && share <= 102, `${l.id} ${c}: ${share}%`);   // each part is rounded
+    }
     for (const [code, v] of Object.entries(l.values)) {
       assert.ok(known.includes(code), `${l.id}: ${code}`);
       assert.ok(Number.isFinite(v) && v >= 0, `${l.id} ${code} ${v}`);
