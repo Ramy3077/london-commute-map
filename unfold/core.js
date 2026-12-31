@@ -155,11 +155,11 @@ export const PAPERS = {
   day: {
     paper: "#d9e1dc", sheet: "#f3f6f1", ink: "#10211f", river: "#10211f", wave: "#7fa39d", rail: "#10211f",
     ring: "#f3f6f1", ringInk: 0.95,
-    shadow: "#1c3a36", dusk: "#6f938f", shade: 1.7, depth: 0.5, relief: 0.55, glow: 0, fountain: FOUNTAIN,
+    shadow: "#1c3a36", dusk: "#6f938f", shade: 1.7, depth: 0.5, relief: 0.55, swell: 0.6, glow: 0, fountain: FOUNTAIN,
   },
   night: {
     paper: "#0a1013", sheet: "#121c21", ink: "#edf2ea", river: "#062a35", wave: "#6fd0cf", rail: "#dfe8e0", ring: "#ffe6c4", ringInk: 0.62,
-    shadow: "#000000", dusk: "#101a24", shade: 1.5, depth: 0.85, relief: 0.5, glow: 0.5,
+    shadow: "#000000", dusk: "#101a24", shade: 1.5, depth: 0.85, relief: 0.5, swell: 1, glow: 0.5,
     fountain: [[0, 0xff, 0x62, 0x2e], [16, 0xff, 0x4c, 0x30], [30, 0xc9, 0x3d, 0x55], [42, 0x83, 0x4c, 0x86], [54, 0x2f, 0x7f, 0x98], [75, 0x23, 0xa3, 0x96]],
   },
 };

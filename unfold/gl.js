@@ -315,7 +315,7 @@ export function createRenderer(canvas, scene, antialias = true) {
       gl.uniform4f(u.own, ...[0, 1, 2, 3].map((k) => +(k === M.k)));
       gl.uniform2fv(u.ref, M.refs);
       gl.uniform4fv(u.cam, cam);
-      if (u.crest) gl.uniform4f(u.crest, crest?.at ?? 9, crest?.high ?? 0, 0.1, 0);
+      if (u.crest) gl.uniform4f(u.crest, crest?.at ?? 9, (crest?.high ?? 0) * P.swell, 0.1, 0);
       if (u.ca) { gl.uniform4fv(u.ca, M.colour); gl.uniform4fv(u.cb, M.colourTo); }
       if (u.view) gl.uniform2f(u.view, width, height);
       if (u.dpr) gl.uniform1f(u.dpr, dpr);
