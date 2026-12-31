@@ -120,16 +120,17 @@ def station_layers(base, points):
         "licence": OGL, "period": "Station list built October 2026", "fetched": "2026-10-15",
         "caveat": "Counts Tube, DLR, Overground and Elizabeth line stations. Stations served only by "
                   "National Rail are not in the list, which undersells much of south-east London.",
+        "short": "Stations served only by National Rail are not counted, so much of south-east London looks worse served than it is.",
     }
     return [
-        {"id": "walk", "label": "Station within a walk", "ask": "A station within a walk", "unit": "%",
+        {"id": "walk", "label": "TfL station within a walk", "ask": "A TfL station within a walk", "unit": "%",
          "better": "high", **source, "values": walk,
          "method": "Share of the district's sample points with a station within 1 km in a straight line "
                    "(very roughly 15 minutes on foot)."},
-        {"id": "lines", "label": "Lines to fall back on", "ask": "Lines to fall back on", "unit": "lines",
+        {"id": "lines", "label": "TfL lines nearby", "ask": "Lines to fall back on", "unit": "lines",
          "better": "high", **source, "values": lines,
          "method": "Number of different lines within 1 km of a typical sample point in the district (median)."},
-        {"id": "zone", "label": "Fare zone", "ask": "A lower fare zone", "unit": "zone",
+        {"id": "zone", "label": "Zone of nearest TfL station", "ask": "A lower fare zone", "unit": "zone",
          "better": "low", **source, "values": nearest_zone(points, base["stations"], base["bbox"]),
          "method": "Zone of the nearest station for a typical sample point. A station on a boundary counts as the lower zone."},
     ]

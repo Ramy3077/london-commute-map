@@ -113,6 +113,8 @@ test("every layer in places.json says what it is, where it came from and how fin
     for (const k of ["id", "label", "ask", "unit", "area", "source", "publisher", "url", "licence", "period", "fetched", "method"]) assert.ok(l[k], `${l.id} has no ${k}`);
     assert.match(l.id, /^[a-z]{2,12}$/);
     assert.ok(["low", "high"].includes(l.better));
+    // Shown beside the slider, the map colours and the comparison.
+    if (l.caveat) assert.ok(l.short && l.short.length < 120, `${l.id} has a caveat but no short one`);
     assert.match(l.fetched, /^\d{4}-\d{2}-\d{2}$/);
     for (const [code, v] of Object.entries(l.values)) {
       assert.ok(known.includes(code), `${l.id}: ${code}`);

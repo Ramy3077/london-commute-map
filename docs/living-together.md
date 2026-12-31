@@ -22,12 +22,12 @@ Every figure is for a postcode district, or a postcode sector for the 28 sector 
 |---|---|---|
 | Trip times | TfL Journey Planner, arriving 09:00 on a Monday, median of the sample points | 145 of 145 |
 | Trips with no change | Share of the week's trips with a single-seat ride. It counts only where the typical direct ride is within 10 minutes of the fastest route | 145 of 145 |
-| Station within a walk | Share of sample points with a station within 1 km in a straight line | 113 of 145 |
-| Lines to fall back on | Lines within 1 km of a typical sample point (median) | 96 of 145 |
-| Fare zone | Zone of the station nearest to a typical sample point. Boundary stations count as the lower zone | 96 of 145 |
+| TfL station within a walk | Share of sample points with a station within 1 km in a straight line | 113 of 145 |
+| TfL lines nearby | Lines within 1 km of a typical sample point (median) | 96 of 145 |
+| Zone of nearest TfL station | Zone of the station nearest to a typical sample point. Boundary stations count as the lower zone | 96 of 145 |
 
 - **Why some are missing:** the station list stops at the edge of the map. Near the edge, a closer station might exist outside it. A district where that could affect more than a quarter of its points has no figure.
-- **National Rail:** the list has Tube, DLR, Overground and Elizabeth line stations. Places served only by National Rail look worse than they are, mostly in south-east London. The three station measures are therefore off until someone turns them on.
+- **National Rail:** the list has Tube, DLR, Overground and Elizabeth line stations. Places served only by National Rail look worse than they are, mostly in south-east London. The three station measures are therefore off until someone turns them on, and the page says this beside the slider, the list, the map colours and the comparison when they are used.
 
 ## What is left out
 

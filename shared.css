@@ -42,6 +42,9 @@
 .why { font-size: 13px; color: var(--dim); margin-top: 8px; }
 .notice { font-size: 13px; border-left: 3px solid var(--hurt); padding: 4px 0 4px 10px; margin-top: 10px; }
 
+.heed { font-size: 13px; color: var(--dim); } .heed:empty { display: none; }
+#heed { margin: -4px 0 10px; } .dock .heed { margin-top: 6px; }
+
 /* ---------- what matters: sits on the map, or under it on a phone ---------- */
 .dock { position: absolute; z-index: 600; left: 12px; top: 12px; width: 334px; max-height: calc(100% - 190px); overflow-y: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; box-shadow: 0 4px 22px rgba(20, 24, 40, .16); }
 .dock[hidden] { display: none; }
@@ -60,7 +63,7 @@
 .together .key > b { display: none; }
 .by { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); }
 .by select { flex: 1; min-width: 0; height: 32px; border: 0; background: none; color: var(--text); font: 650 14px var(--display); cursor: pointer; }
-:root:not(.together) :is(.by, .dock, #after) { display: none; }
+:root:not(.together) :is(.by, .dock, #after, #heed) { display: none; }
 
 /* ---------- the list ---------- */
 .card.s { padding: 14px; border-radius: 14px; cursor: default; }
