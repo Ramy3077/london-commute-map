@@ -33,8 +33,8 @@ Pick **Living together** and choose a destination for each of two or three peopl
 
 You can weigh short trips, an even split, trips with no change, a station within a walk, lines to fall back on, and a lower fare zone.
 
-- **Why it ranks here:** every card says what helps and what holds it back, in points against a typical district. The points add up to its score.
-- **How steady the rank is:** each card gives the best and worst rank it would get if any one priority moved a step.
+- **Why it ranks here:** every card says what helps and what holds it back, in points against a typical district. The points add up to how far its score is from a typical district's.
+- **How steady the rank is:** each card gives the best and worst rank it would get if any one thing you already weigh moved a step. Turning on something new can move it further.
 - **Scoring:** for each measure, 100 is the best district on the map and 0 is the worst tenth. The match is the weighted mean.
 - **Missing figures:** a district with no figure for something you weigh is listed as not placed. Nothing is guessed.
 - **Colour by:** the map can show any single measure instead of the match, including either person's own trip.

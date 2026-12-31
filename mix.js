@@ -65,7 +65,7 @@ export function weigh(all, field, criteria, weights) {
     a.range = [a.rank, a.rank];
   });
 
-  // Move each priority one step either way and see where everything lands.
+  // Move each priority that is on one step either way and see where everything lands.
   for (const c of live) for (const step of [-1, 1]) {
     const w = { ...weights, [c.id]: weights[c.id] + step };
     if (w[c.id] < minWeight(c.id) || w[c.id] > MAX_WEIGHT || !live.some(x => w[x.id] > 0)) continue;
@@ -106,8 +106,8 @@ export function whyText(area, ask) {
 }
 
 export function steadyText([lo, hi]) {
-  if (lo === hi) return `Stays ${ordinal(lo)} if you move any one priority a step.`;
-  return `Between ${ordinal(lo)} and ${ordinal(hi)} if you move any one priority a step.`;
+  if (lo === hi) return `Stays ${ordinal(lo)} if you move anything you already weigh by one step.`;
+  return `Between ${ordinal(lo)} and ${ordinal(hi)} if you move anything you already weigh by one step.`;
 }
 
 export function formatValue(v, unit) {

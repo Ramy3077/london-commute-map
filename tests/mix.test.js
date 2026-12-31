@@ -89,6 +89,8 @@ test("words and figures", () => {
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 112].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "112th"]);
   assert.match(steadyText([1, 1]), /Stays 1st/);
   assert.match(steadyText([1, 6]), /1st and 6th/);
+  // The range only tries priorities that are on, so the words must not promise more.
+  for (const r of [[1, 1], [1, 6]]) assert.match(steadyText(r), /already weigh/);
   assert.deepEqual([formatValue(1850, "£"), formatValue(0, "%"), formatValue(1, "lines"), formatValue(2.5, "lines"), formatValue(undefined, "£"), formatValue(null, "%")],
     ["£1,850", "0%", "1 line", "2.5 lines", "no figure", "no figure"]);
 });
