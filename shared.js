@@ -1,11 +1,18 @@
 // Pure logic for the shared ("where can we both live?") mode: scoring, ranking,
 // comparison text and URL state. No DOM, no network. Tested by tests/shared.test.js.
 
+import { parseWeights, weigh, weightsHash } from "./mix.js";
+
 export const MAX_PEOPLE = 3;
 export const MAX_PINS = 3;
 export const MAX_DAYS = 5;
-export const RANKS = ["total", "fair", "cap"];
-export const CAP = { min: 15, max: 75, step: 5, start: 40 };
+export const RANKS = ["mix", "total", "fair"];
+export const LIMIT = { min: 15, max: 75, step: 5 };   // a person's longest trip; 0 is no limit
+// What a home costs: rent for a size of home, or the price of a flat or house.
+export const SOLD = ["flat", "house"];
+export const HOMES = ["rentone", "renttwo", "rentthree", "rentfour", ...SOLD];
+export const BUDGET_MAX = 50_000_000;
+export const EXTRA = { min: 0, max: 30, step: 5 };    // minutes from the station to their desk
 // "Fairest" only considers areas whose average trip is within this many minutes
 // of the best one. Without it, places equally awful for everyone would win.
 export const FAIR_SLACK = 15;
@@ -41,6 +48,11 @@ export const strayText = stray =>
 
 export const isTime = t => typeof t === "number" && Number.isFinite(t) && t >= 0 && t < 999;
 
+export const tripTime = (t, extra = 0) => (isTime(t) ? t + extra : t);
+
+// The City and West End, where few postcodes are residential.
+export const isCentral = code => /^(EC\d|WC\d|W1[A-Z]|SW1[A-Z])/.test(code);
+
 // times: one-way minutes per person; days: days a week per person. Weekly
 // figures count two trips a day, the way home taken to equal the way in.
 // Returns null if anyone has no time for this area.
@@ -60,39 +72,69 @@ export function score(times, days) {
 // a is at least as quick as b for everyone, and quicker for someone.
 const beats = (a, b) => a.every((t, i) => t <= b[i]) && a.some((t, i) => t < b[i]);
 
-// areas: [{code, times}]. Returns every area once, in one of three lists:
+const least = xs => (xs.length ? Math.min(...xs) : null);
+
+// areas: [{code, times}]. Returns every area once, in one of four lists:
 //   ranked       qualifies; carries rank, and tied when another area shares it
-//   excluded     everyone can get there, but it breaks the rule in force
+//   excluded     everyone can get there, but it breaks a rule. outs lists every
+//                one: { why: "limit", who, by }, { why: "budget", by },
+//                { why: "central" } or { why: "far", by }
+//   unplaced     no figure for something being weighed; lacks says what
 //   unreachable  someone has no time (missing data, or no direct ride)
-// shortestMax is the lowest limit at which anywhere at all would qualify.
-export function rankAreas(areas, days, { rank = "total", max = CAP.start } = {}) {
+// limits: each person's longest acceptable trip, 0 for none. budget: the most
+// that cost(area) may be, 0 for none. An area with no known cost is unplaced
+// while there is a budget: it might fit and it might not.
+// closest: the least you would have to stretch for somewhere to qualify, in
+// minutes with the budget kept, and in pounds with the time limits kept.
+export function rankAreas(areas, days, { rank = "total", limits = [], central = true, criteria = [], weights = {}, budget = 0, cost = () => undefined } = {}) {
   const scored = [], unreachable = [];
   for (const a of areas) {
     const s = score(a.times, days);
     if (s) scored.push({ ...a, ...s });
     else unreachable.push({ ...a, missing: a.times.flatMap((t, i) => (isTime(t) ? [] : [i])) });
   }
-  const best = Math.min(...scored.map(a => a.average));
-  const ok = rank === "cap" ? a => a.longest <= max
-    : rank === "fair" ? a => a.average <= best + FAIR_SLACK + 1e-9
-    : () => true;
+  const over = a => Math.max(0, ...a.times.map((t, i) => (limits[i] ? t - limits[i] : 0)));
+  const above = a => (budget ? Math.max(0, cost(a) - budget) : 0);   // NaN when the cost is unknown
+  const own = a => [
+    ...a.times.flatMap((t, who) => (limits[who] && t > limits[who] ? [{ why: "limit", who, by: t - limits[who] }] : [])),
+    ...(above(a) > 0 ? [{ why: "budget", by: above(a) }] : []),
+    ...(!central && isCentral(a.code) ? [{ why: "central" }] : []),
+  ];
+  // The best possible trip is judged among places you could actually choose.
+  const best = Math.min(...scored.filter(a => !own(a).length && !Number.isNaN(above(a))).map(a => a.average));
+  const outs = a => {
+    const rules = own(a);
+    return !rules.length && rank === "fair" && a.average > best + FAIR_SLACK + 1e-9 ? [{ why: "far", by: a.average - best }] : rules;
+  };
   const [first, second] = rank === "fair" ? ["gap", "total"] : ["total", "gap"];
   const order = (a, b) => a[first] - b[first] || a[second] - b[second]
     || a.longest - b.longest || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 
-  const ranked = scored.filter(ok).sort(order);
-  ranked.forEach((a, i) => {
-    const prev = ranked[i - 1];
-    a.tied = !!prev && prev[first] === a[first];
-    a.rank = a.tied ? prev.rank : i + 1;
-    if (a.tied) prev.tied = true;
-    a.unbeaten = !scored.some(b => beats(b.times, a.times));
-  });
+  const inside = scored.filter(a => !outs(a).length);
+  const field = inside.filter(a => !Number.isNaN(above(a)));
+  let ranked, unplaced = [];
+  if (rank === "mix") ({ ranked, unplaced } = weigh(scored, field, criteria, weights));
+  else {
+    ranked = field.sort(order);
+    ranked.forEach((a, i) => {
+      const prev = ranked[i - 1];
+      a.tied = !!prev && prev[first] === a[first];
+      a.rank = a.tied ? prev.rank : i + 1;
+      if (a.tied) prev.tied = true;
+    });
+  }
+  unplaced.push(...inside.filter(a => Number.isNaN(above(a))).map(a => ({ ...a, lacks: ["cost"] })));
+  for (const a of ranked) a.unbeaten = !scored.some(b => beats(b.times, a.times));
+  // A place with no figure for something that counts would still not be placed.
+  const lacking = a => rank === "mix" && criteria.some(c => weights[c.id] > 0 && !Number.isFinite(c.of(a)));
+  const able = scored.filter(a => (central || !isCentral(a.code)) && !Number.isNaN(above(a)) && !lacking(a));
   return {
-    ranked,
-    excluded: scored.filter(a => !ok(a)).sort(order),
-    unreachable,
-    shortestMax: scored.length ? Math.min(...scored.map(a => a.longest)) : null,
+    ranked, unplaced, unreachable,
+    excluded: scored.map(a => ({ ...a, outs: outs(a) })).filter(a => a.outs.length).sort(order),
+    closest: {
+      mins: least(able.filter(a => above(a) === 0).map(over)),
+      cost: least(able.filter(a => over(a) === 0).map(above)),
+    },
   };
 }
 
@@ -103,12 +145,12 @@ export function duration(mins) {
   return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`;
 }
 
-export function explain(rank, max, people = 2) {
-  const [your, each] = people > 2 ? ["all your", "all of you"] : ["both your", "both of you"];
+export function explain(rank, people = 2) {
+  const your = people > 2 ? "all your" : "both your";
   return {
+    mix: "Scores every district on what you say matters, from 0 to 100, and puts the best match first.",
     total: `Adds up ${your} travel for a whole week, there and back, and puts the lowest total first.`,
     fair: `Puts the smallest gap between your weekly travel times first, skipping anywhere that adds more than ${FAIR_SLACK} minutes to your best possible average trip.`,
-    cap: `Keeps only areas where the trip is ${max} minutes or less for ${each}, then puts the lowest weekly total first.`,
   }[rank];
 }
 
@@ -140,41 +182,58 @@ export function tradeText(from, to, names) {
 }
 
 // ---------- URL state ----------
-// #shared=kings-cross:3,canary-wharf:5&rank=cap&max=40&route=direct&pin=E3,N1
+// #shared=kings-cross:3:10:45,canary-wharf:5&rank=mix&w=total.3,gap.2&pin=E3,N1
+// A person is station:days:minutes on to the desk:longest trip. The link only
+// ever holds a listed station, never an address.
 
 const clampInt = (v, lo, hi, dflt) => {
   const n = /^\d+$/.test(v ?? "") ? Number(v) : dflt;
   return Math.min(hi, Math.max(lo, n));
 };
+const snap = (v, r, dflt) => Math.round(clampInt(v, r.min, r.max, dflt) / r.step) * r.step;
+const limitOf = v => (Number(v) > 0 ? snap(v, LIMIT, LIMIT.max) : 0);
 
-export function parseShared(hash, knownDests, knownCodes) {
+// layers: ids of the place data that is loaded.
+export function parseShared(hash, knownDests, knownCodes, layers = []) {
   const q = new URLSearchParams(String(hash).replace(/^#/, ""));
   if (!q.has("shared")) return null;
+  // Links from before each person had a limit: one limit for everyone.
+  const shared = q.get("rank") === "cap" ? snap(q.get("max"), LIMIT, 40) : 0;
   const people = [];
   for (const part of q.get("shared").split(",")) {
-    const [id, days] = part.split(":");
+    const [id, days, extra, limit] = part.split(":");
     if (people.length < MAX_PEOPLE && knownDests.includes(id) && !people.some(p => p.id === id)) {
-      people.push({ id, days: clampInt(days, 1, MAX_DAYS, MAX_DAYS) });
+      people.push({ id, days: clampInt(days, 1, MAX_DAYS, MAX_DAYS), extra: snap(extra, EXTRA, 0), limit: limitOf(limit) || shared });
     }
   }
   for (const id of knownDests) {   // a damaged link still opens something usable
     if (people.length >= 2) break;
-    if (!people.some(p => p.id === id)) people.push({ id, days: MAX_DAYS });
+    if (!people.some(p => p.id === id)) people.push({ id, days: MAX_DAYS, extra: 0, limit: shared });
   }
-  const max = clampInt(q.get("max"), CAP.min, CAP.max, CAP.start);
+  const known = ["total", "gap", "seat", ...layers], by = q.get("by");
   return {
     people,
     rank: RANKS.includes(q.get("rank")) ? q.get("rank") : "total",
-    max: Math.round(max / CAP.step) * CAP.step,
+    ...parseWeights(q.get("w"), known),
+    home: HOMES.includes(q.get("home")) ? q.get("home") : HOMES[1],
+    budget: Math.min(BUDGET_MAX, /^\d{1,9}$/.test(q.get("budget") ?? "") ? Number(q.get("budget")) : 0),
+    central: q.get("central") !== "0",
+    by: known.includes(by) || (known.includes("cost") && SOLD.includes(by)) || people.some((_, i) => by === "abc"[i]) ? by : "",
     route: q.get("route") === "direct" ? "direct" : "any",
     pins: [...new Set((q.get("pin") || "").split(","))].filter(c => knownCodes.includes(c)).slice(0, MAX_PINS),
   };
 }
 
+const personHash = p => [p.id, p.days, p.extra || 0, p.limit || 0].join(":").replace(/(:0)+$/, "");
+
 export function sharedHash(s) {
-  return "#shared=" + s.people.map(p => `${p.id}:${p.days}`).join(",")
+  return "#shared=" + s.people.map(personHash).join(",")
     + `&rank=${s.rank}`
-    + (s.rank === "cap" ? `&max=${s.max}` : "")
+    + (s.rank === "mix" ? `&w=${weightsHash(s.weights)}` : "")
+    + (s.home && (s.budget || s.home !== HOMES[1]) ? `&home=${s.home}` : "")
+    + (s.budget ? `&budget=${s.budget}` : "")
+    + (s.central === false ? "&central=0" : "")
+    + (s.by ? `&by=${s.by}` : "")
     + (s.route === "direct" ? "&route=direct" : "")
     + (s.pins.length ? `&pin=${s.pins.join(",")}` : "");
 }

@@ -15,31 +15,46 @@ A map of how long a door-to-desk commute to a London station takes from across t
 - **Colour bands** are door-to-desk public transport time to the star (the destination you pick in the dropdown), including the walk at both ends, for a journey arriving at 09:00 on a weekday. Yellow is the shortest, dark purple the longest. Areas beyond 70 minutes are left unshaded, and the colour is clipped to the postcode districts the build covers rather than ending in a rectangle.
 - **Direct only** recolours the map by the best single-seat ride: one tube, rail or bus leg with no changes, walking allowed at either end. Areas with no such ride are faded. It is the view to use when strikes or delays make changes risky.
 - **Stations** are drawn with their TfL zone and lines.
-- **Districts** are ranked by commute time, with links out to SpareRoom and OpenRent searches for that postcode district. The project holds no rent or listing data; bring your own.
+- **Districts** are ranked by commute time, with links out to SpareRoom and OpenRent searches for that postcode district. The project holds no listings.
 
 ## Living together: where can we all live?
 
-![Shared view](docs/shared.png)
+![Shared view](docs/living-together/after.jpg)
 
 _Taken without the OpenStreetMap basemap, which appears under the shading on the live page._
 
-Pick **Living together**, choose a destination for each of two or three people, and set how many days a week each goes in. Every district gets each person's own door-to-desk time, and the list can be ranked three ways:
+Pick **Living together** and choose a destination for each of two or three people. For each person, set how many days a week they go in, the minutes from the station on to their desk, and the longest trip they would accept.
 
 | Ranking | What it does |
 |---|---|
+| **Weigh it up** | Scores each district from 0 to 100 on what you say matters. Sliders on the map set how much each thing counts, and the map recolours as you move them. |
 | **Shortest total** | Adds up everyone's travel for a whole week, there and back, and puts the lowest total first. |
 | **Fairest split** | Puts the smallest gap between weekly travel times first, skipping districts that add more than 15 minutes to the best possible average trip. Without that rule, places equally far from everything would win. |
-| **Time limit** | Keeps only districts where every person's trip is at or under the limit, then puts the lowest weekly total first. Days do not affect who is over the limit. |
 
-- Equal scores share a rank, shown as `=3`. Ties are ordered by the other measure (gap or total), then the longest trip, then postcode.
-- **Nowhere is quicker for both of you** marks a district that no other district beats: anywhere faster for one of you is slower for the other.
-- **Pin** up to three districts to compare them side by side, with the trade in minutes for each person.
-- **Copy link** shares the whole view. The address holds people, days, ranking, limit, route type and pins, for example `#shared=kings-cross:3,canary-wharf:5&rank=cap&max=40&route=direct&pin=E3,N1`. Map position is not included. Old `#kings-cross` links still work.
-- **Keyboard:** the first Tab offers a jump to the list, where up, down, Home and End move between districts, Enter shows one on the map, and Tab reaches Pin and the listing links. Every district that qualifies on the map is also in the list.
+You can weigh short trips, an even split, trips with no change, lower rent or price, and a park within a walk. A station within a walk, lines to fall back on, and a lower fare zone are folded under "Stations and fares".
+
+- **Your home and budget:** choose what you would share (rent a 1, 2, 3 or 4-bed, or buy a flat or a house) and the most you would pay together. Places whose average rent (by borough), or district median price, is over it drop out.
+- **What dropped out, and why:** every place that misses a limit has the reason in numbers, ten at a time with those just over budget first. If nothing fits, the page gives the smallest change that would let somewhere in.
+- **Thin data looks thin:** a price from 10 to 29 sales is rounded, marked "about", and pale on the map. Under 10 sales there is no figure. Every price shows its number of sales.
+- **City and West End:** these postcodes start left out of every ranking, because few people look for a home there. One tick box brings them back.
+- **Why it ranks here:** every card says what helps and what holds it back, in points against a typical district. The points add up to how far its score is from a typical district's.
+- **How steady the rank is:** each card gives the best and worst rank it would get if any one thing you already weigh moved a step. Turning on something new can move it further.
+- **Scoring:** for each measure, 100 is the best district on the map and 0 is the worst tenth. The match is the weighted mean.
+- **Missing figures:** a district with no figure for something you weigh is listed as not placed. Nothing is guessed.
+- **Colour by:** the map can show any single measure instead of the match, including either person's own trip.
+- **Pin** up to three districts to compare them side by side on every measure.
+- **Share this** sends a link with every choice in it, for example `#shared=kings-cross:3:10:45,canary-wharf:5&rank=mix&w=total.3,gap.2,cost.2&home=renttwo&budget=2500&pin=E3,N1`. A person is `station:days:minutes to desk:longest trip`. The link only holds stations from the list, never an address. Older links still work.
+- **Keyboard:** the first Tab offers a jump to the list, where up, down, Home and End move between districts and Enter shows one on the map. The sliders use the arrow keys.
 - **Colours** are viridis, whose lightness falls steadily, so the order survives colour blindness and greyscale. People are told apart by letter as well as colour.
+
+Where each figure comes from, and what is missing, is in [docs/living-together.md](docs/living-together.md).
 
 ### Limits of the shared view
 
+- **Rent is one average per borough.** It covers people already renting as well as new lets, so a home on the market now may cost more. A district that spans boroughs gets their average, weighted by where its homes were sold, and the page says so.
+- **Sale prices are for 2025.** Late sales may still be missing. A median mixes homes of every size.
+- **The budget covers rent or price only.** Bills, council tax and fares are not in it. There is nothing on night or step-free travel either.
+- **Station figures lean against south-east London.** Stations served only by National Rail are not in the TfL list, so these figures start switched off.
 - **One number per district.** The data that ships has a median time per postcode district, not per street, so shared mode colours whole districts. Times vary inside a district, so check the exact address.
 - **The way home is assumed to take as long as the way in.** Only a 09:00 arrival is sampled.
 - **Unsampled areas are left clear.** Small City and West End districts with no hex centre in them have no time. Districts cut off by the edge of the map are shaded only where they were sampled, and say so.
@@ -49,7 +64,7 @@ Pick **Living together**, choose a destination for each of two or three people, 
 
 ## Files
 
-There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it. `shared.js` holds the scoring, ranking, wording and URL state as pure functions; `shared-ui.js` draws the shared view and is only fetched when you open it. There is no build step for the page.
+There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it. `shared.js` (times, limits, URL state), `mix.js` (weighing and reasons) and `home.js` (costs, budget and drop-out reasons) are pure functions. `shared-ui.js`, `shared.css`, `fonts/` and `data/places.json` are only fetched when you open the shared view. There is no build step for the page.
 
 ## How the pipeline works
 
@@ -75,13 +90,17 @@ There is no server. The page is `index.html` plus pre-built JSON in `data/`: `ba
 4. Run `uv run build.py --dest your-id`. A cold build makes two TfL requests per hex, so it takes a while and is paced to stay inside TfL's rate limit; a re-run resumes from the cache.
 5. Serve the folder with any static host (`python3 -m http.server`). `index.html` loads `data/` with `fetch`, so opening it as a file will not work.
 
+`python3 scripts/fetch_open_data.py` fetches official rents, sale prices and parks into `data/raw/` (standard library only; `--list` shows the addresses and licences). `places.py` turns them into figures per district.
+
+After a rebuild, run `python3 places.py` to refresh `data/places.json`. It needs `h3`, `shapely` and `pyproj` (all in `requirements-dev.txt`) and `data/raw/`, but no network.
+
 If you have a `cache/geocode/` folder from before the postcode fix above, delete it before rebuilding, because it stores the wrong codes. Geocoding again takes about 12 minutes.
 
 ## Tests
 
-`npm test` (Node 22, nothing to install) covers `shared.js`: scoring, ties, missing times, unreachable areas, damaged links, and every pair of shipped destinations.
+`npm test` (Node 22, nothing to install) covers `shared.js`, `mix.js` and `home.js`: scoring, budgets, drop-out reasons, weighing, reasons, ties, missing times, unreachable areas, damaged links, and every pair of shipped destinations.
 
-`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, postcode districts, cache-key invalidation). CI runs both on pull requests and on pushes to `main`.
+`pip install -r requirements-dev.txt && pytest` runs the tests for the pure parts of `build.py` (hex generation, direct-route classification, postcode districts, cache-key invalidation), `places.py` and `scripts/fetch_open_data.py`. CI runs both on pull requests and on pushes to `main`.
 
 ## Notes and limits
 
@@ -92,8 +111,12 @@ If you have a `cache/geocode/` folder from before the postcode fix above, delete
 ## Attribution
 
 - Journey times, stations and zones: **Powered by TfL Open Data**, used under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Contains OS data &copy; Crown copyright and database rights.
+- Rents: Source: Office for National Statistics licensed under the [Open Government Licence v.3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+- Sale prices: Contains HM Land Registry data &copy; Crown copyright and database right 2026. This data is licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+- Parks: OS Open Greenspace. Contains OS data &copy; Crown copyright and database rights 2026.
 - Map data and tiles &copy; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Reverse geocoding by OpenStreetMap Nominatim.
 - Postcode district outlines: [missinglink/uk-postcode-polygons](https://github.com/missinglink/uk-postcode-polygons).
+- Typefaces in the shared view: Bricolage Grotesque and Instrument Sans, under the SIL Open Font License ([fonts/OFL.txt](fonts/OFL.txt)).
 - Map rendering: [Leaflet](https://leafletjs.com).
 
 ## Licence

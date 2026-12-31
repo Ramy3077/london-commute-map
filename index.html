@@ -23,6 +23,7 @@
 })();
 </script>
 <link rel="modulepreload" href="shared.js">
+<link rel="modulepreload" href="mix.js">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -197,7 +198,7 @@
       </div>
       <div class="hint" id="routeHint">Fastest journey, changes allowed.</div>
 
-      <label class="check"><input type="checkbox" id="showStations" checked> Stations (outline colour shows zone: dark 1, blue 2, grey 3+)</label>
+      <label class="check" id="stationsRow"><input type="checkbox" id="showStations" checked> Stations (outline colour shows zone: dark 1, blue 2, grey 3+)</label>
 
       <div id="compare"></div>
       <h2 id="listTitle" tabindex="-1">Districts, fastest first</h2>
@@ -205,7 +206,7 @@
 
       <footer>
         <p>Journey times: <a href="https://tfl.gov.uk/info-for/open-data-users/" target="_blank" rel="noopener">Powered by TfL Open Data</a>, used under the Open Government Licence v3.0. Contains OS data &copy; Crown copyright and database rights. Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Postcode district outlines from <a href="https://github.com/missinglink/uk-postcode-polygons" target="_blank" rel="noopener">uk-postcode-polygons</a>.</p>
-        <p>Times follow the published timetable for a weekday arrival, not strike-day reality. Listing links open third-party sites; this project holds no rent or listing data. <a href="https://github.com/Ramy3077/london-commute-map" target="_blank" rel="noopener">Source on GitHub</a>.</p>
+        <p>Times follow the published timetable for a weekday arrival, not strike-day reality. Listing links open third-party sites; this project holds no listings. <a href="https://github.com/Ramy3077/london-commute-map" target="_blank" rel="noopener">Source on GitHub</a>.</p>
       </footer>
     </div>
   </aside>
@@ -303,11 +304,12 @@ function buildDistrictLayers() {
     layer.on("mouseover", () => layer.setStyle(HOVER));
     layer.on("mouseout", () => layer.setStyle(view.style(code)));
     layer.on("click", () => layer.bindPopup(view.popup(code)).openPopup());
-    layer.bindTooltip(() => view.info(code), { className: "tip", sticky: true });
+    layer.bindTooltip(() => (view !== solo || districts[code] ? view.info(code) : "Loading\u2026"), { className: "tip", sticky: true });
     layer.addTo(map);
     layers[code] = layer;
   }
 }
+const loadPlaces = () => E.places ||= fetchJSON("data/places.json").catch(() => ({ layers: [], failed: true }));
 const highlight = (code, on) => layers[code].setStyle(on ? HOVER : view.style(code));
 function zoomTo(code) {
   const wasTall = app.classList.contains("tall");
@@ -360,7 +362,7 @@ function buildStations() {
   }
   showStations();
 }
-// Shared mode starts with stations off, so 250 dots do not hide small districts.
+// Shared mode has no stations, so 250 dots do not hide small districts.
 const stationsOn = { solo: true, shared: false };
 function showStations() {
   const on = $("showStations").checked = stationsOn[state.mode];
@@ -501,6 +503,7 @@ async function showDest(id, first) {
 let shared = null;
 function setMode(mode) {
   state.mode = mode;
+  document.documentElement.classList.toggle("together", mode === "shared");
   $("btnSolo").setAttribute("aria-pressed", mode === "solo");
   $("btnShared").setAttribute("aria-pressed", mode === "shared");
   $("solo").hidden = mode !== "solo";
@@ -519,9 +522,9 @@ async function showShared(want) {
   $("mapLoading").hidden = false;
   try {
     if (!shared) {
-      const { createShared } = await import("./shared-ui.js");
+      const [{ createShared }, places] = await Promise.all([import("./shared-ui.js"), loadPlaces()]);
       shared ??= createShared({
-        L, map, BASE, MANIFEST, loadDest, setLegend, searchLinks, esc, highlight, zoomTo, geometry, areaOf, state,
+        L, map, BASE, MANIFEST, places, loadDest, setLegend, searchLinks, esc, highlight, zoomTo, geometry, areaOf, state,
         ready: () => { $("mapLoading").hidden = true; },
       });
     }
@@ -563,9 +566,12 @@ $("btnSolo").onclick = () => { if (state.mode === "shared" || !cur) { map.closeP
   soloLegend();
   buildDistrictLayers();
   buildStations();
-  const openHash = first => {
-    const joint = parseShared(location.hash, MANIFEST.map(m => m.id), Object.keys(BASE.districts));
-    if (joint) return showShared(joint);
+  const openHash = async first => {
+    if (/^#shared=/.test(location.hash)) {
+      const { layers } = await loadPlaces();   // a link can weigh them, so it is read with them
+      const joint = parseShared(location.hash, MANIFEST.map(m => m.id), Object.keys(BASE.districts), [...new Set(layers.map(l => (l.cost ? "cost" : l.id)))]);
+      if (joint) return showShared(joint);
+    }
     const want = location.hash.slice(1) || store.get("dest");
     return showDest(MANIFEST.some(m => m.id === want) ? want : MANIFEST[0].id, first);
   };
