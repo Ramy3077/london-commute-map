@@ -55,10 +55,17 @@ function paint() {
   const avoid = S.people.map(p => { const [x, y] = map.at(p.station); return [x - 19, y - 19, x + 19, y + 19]; });
   avoid.push([0, 0, 190, 46], [map.w - (narrow.matches ? 160 : 250), map.h - 76, map.w, map.h]);
   const place = result ? result.place : null;
-  if (place !== null && S.settle > 0.05) {
-    const [x, y] = map.at(place), half = $("signName").offsetWidth / 2 || 80;
-    avoid.push([x - half, y - 56, x + half, y + 10]);
+  let under = false;
+  if (place !== null && S.settle > 0.02) {
+    // The sign hangs below the place if above would cover somebody.
+    $("sign").hidden = false;
+    const [px, y] = map.at(place), half = $("signName").offsetWidth / 2;
+    const x = Math.max(half + 6, Math.min(map.w - half - 6, px));
+    const covers = (y0, y1) => S.people.filter(p => { const [a, b] = map.at(p.station); return p.station !== place && Math.abs(a - x) < half + 16 && b > y0 - 16 && b < y1 + 16; }).length;
+    under = covers(y + 16, y + 54) < covers(y - 54, y - 16);
+    avoid.push(under ? [x - half, y - 10, x + half, y + 58] : [x - half, y - 58, x + half, y + 10]);
   }
+  $("sign").classList.toggle("under", under);
   map.draw({ people, t: S.t, settle: result ? S.settle : 0.35, lamps, place, avoid,
     first: [...new Set([...S.people.map(p => p.station), ...(result ? result.list.map(r => r.station) : [])])].filter(s => s !== place) });
   placeTokens();
@@ -109,6 +116,7 @@ function frameAll(glide = true) {
 // ---------- the race ----------
 
 function stopRace() {
+  if (S.race) map.resize();
   cancelAnimationFrame(S.race); S.race = 0;
   document.body.classList.remove("racing");
   $("clock").hidden = true;
@@ -124,9 +132,11 @@ function race() {
   document.body.classList.add("racing");
   $("clock").hidden = false;
   S.settle = 0; S.t = 0;
-  let there = false;
+  let there = false, frames = 0;
   const step = now => {
     const ms = now - t0;
+    // A device that can't keep up gets a softer picture until the lights stop.
+    if (++frames === 12 && ms > 12 * 30) map.resize(1);
     S.t = Math.min(1, ms / run) * end;
     $("clockN").textContent = Math.floor(S.t);
     showBulbs(S.t);
@@ -137,7 +147,7 @@ function race() {
     redraw();
     if (S.settle < 1) S.race = requestAnimationFrame(step);
     else setTimeout(() => { if (!S.race || S.settle === 1) $("clock").hidden = true; }, 700);
-    if (S.settle === 1) { S.race = 0; document.body.classList.remove("racing"); showBulbs(Infinity); }
+    if (S.settle === 1) { S.race = 0; map.resize(); document.body.classList.remove("racing"); showBulbs(Infinity); }
   };
   S.race = requestAnimationFrame(step);
 }
@@ -533,7 +543,7 @@ async function start() {
   };
   addEventListener("hashchange", open);
   still.addEventListener("change", settleNow);
-  document.fonts?.ready.then(redraw);
+  document.fonts?.ready.then(() => { map.lengths = {}; redraw(); });
   open();
 }
 start();

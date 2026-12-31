@@ -21,6 +21,7 @@ export class NightMap {
     this.lamp = this.glow("255,190,70", 128);
     this.sparks = CREW.map(c => this.glow([1, 3, 5].map(i => parseInt(c.color.slice(i, i + 2), 16)).join(), 48));
     const degree = net.stations.map(s => s.lines.length);
+    this.lengths = {};
     this.byWeight = net.stations.map((_, i) => i).sort((a, b) => degree[b] - degree[a]);
     this.resize();
   }
@@ -48,10 +49,10 @@ export class NightMap {
     g.fillStyle = r; g.fillRect(0, 0, size, size);
     return c;
   }
-  resize() {
+  resize(most = 2) {
     const r = this.canvas.getBoundingClientRect();
     this.w = r.width; this.h = r.height;
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.min(most, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(r.width * this.dpr); this.canvas.height = Math.round(r.height * this.dpr);
   }
   xy([x, y]) { const v = this.view; return [(x - v.x) * v.k + this.w / 2, (y - v.y) * v.k + this.h / 2]; }
@@ -115,11 +116,14 @@ export class NightMap {
     }
   }
 
-  // scene: { people:[{crew, strands}], t, settle 0..1, lamps: per-station 0..1, place, names }
-  draw(scene) {
-    const { ctx, w, h, view: v } = this, { people, t, settle, lamps, place } = scene;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  // River and track only change when the view does, so they are kept as a picture.
+  ground() {
+    const { w, h, view: v, canvas } = this, key = [v.x, v.y, v.k, canvas.width, canvas.height].join();
+    const c = (this.still ??= document.createElement("canvas"));
+    if (c.key === key) return c;
+    c.key = key; c.width = canvas.width; c.height = canvas.height;
+    const live = this.ctx, ctx = (this.ctx = c.getContext("2d"));
+    ctx.scale(c.width / w, c.height / h);
     ctx.fillStyle = "#0d2b28"; ctx.fillRect(0, 0, w, h);
     ctx.lineCap = ctx.lineJoin = "round";
     ctx.beginPath();
@@ -128,6 +132,18 @@ export class NightMap {
     ctx.beginPath();
     for (const line of this.curves) this.trace({ line }, 1, 0);
     ctx.strokeStyle = "#285a51"; ctx.lineWidth = Math.min(2, 0.9 + v.k / 120); ctx.stroke();
+
+    this.ctx = live;
+    return c;
+  }
+
+  // scene: { people:[{crew, strands}], t, settle 0..1, lamps: per-station 0..1, place, names }
+  draw(scene) {
+    const { ctx, w, h, view: v } = this, { people, t, settle, lamps, place } = scene;
+    ctx.setTransform(this.canvas.width / w, 0, 0, this.canvas.height / h, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(this.ground(), 0, 0, w, h);
+    ctx.lineCap = ctx.lineJoin = "round";
 
     const n = people.length, gap = Math.min(3.4, 1.7 + v.k / 60);
     // The quarter step keeps people apart when they pass in opposite directions.
@@ -208,7 +224,7 @@ export class NightMap {
       const [x, y] = this.at(s);
       if (x < 4 || y < 4 || x > this.w - 4 || y > this.h - 4) continue;
       const own = people.some(p => p.station === s), gap = own ? 21 : 8;
-      const name = this.net.stations[s].name, len = ctx.measureText(name).width;
+      const name = this.net.stations[s].name, len = (this.lengths[name] ??= ctx.measureText(name).width);
       const spots = [[x + gap, y], [x - gap - len, y], [x - len / 2, y + gap + 7], [x - len / 2, y - gap - 7]];
       const spot = spots.find(([a, b]) => a > 4 && a + len < this.w - 4 && b > 8 && b < this.h - 8
         && boxes.every(q => a > q[2] || a + len < q[0] || b - 8 > q[3] || b + 8 < q[1]));

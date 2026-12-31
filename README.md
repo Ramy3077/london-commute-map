@@ -47,6 +47,33 @@ Pick **Living together**, choose a destination for each of two or three people, 
 - **Three districts are less certain, and say so.** The postcode lookup and the district outlines come from different sources, and in E20, N13 and N15 they disagree about a quarter or more of the sample points. N15's times to Liverpool Street and King's Cross probably read a few minutes slow, because three of its eight points are in Tottenham and Palmers Green. E20's points are around the Olympic Park, so its outline, not its time, looks out of date. This is separate from the sector bug, so a rebuild may not change it.
 - **Direct only** uses the median over the parts of a district that have a direct ride. A badge warns when that is under half of it.
 
+## Fair Ground: where should we all meet?
+
+![Fair Ground](docs/fairground.webp)
+
+`fairground.html` takes the stations two to eight friends are coming from and finds where to meet. Everyone's light runs out along the lines at once, and the first station all of it reaches is the fairest place. Drag anyone to another station and the answer follows.
+
+- **Fairest** is the shortest longest journey, then the least total. **Least total** adds everyone's minutes. The page shows both and what switching costs.
+- **Also good** lists the next best places at least 1.2 km from each other.
+- **The link** holds stations, for example `#at=brixton,stratford&by=total`. Names are added only if you type them in for sharing, and never appear in the address bar.
+- **People** differ by letter and shape as well as colour. The eight colours were chosen by search to stay apart under three kinds of colour blindness, and a test holds that.
+
+### Where its times come from
+
+They are **estimates**. `data/` has real TfL times to four stations only, so `build_fairground.mjs` fits a small journey model to those 580 times. The order of stations on each line is TfL's own, from the snapshot in [tfl-ts](https://www.npmjs.com/package/tfl-ts) (MIT). Ride, change, walk and bus times are fitted, within physical limits.
+
+| Check | Result |
+|---|---|
+| Error on the times it was fitted to | 3.0 minutes on average |
+| Error on a destination hidden from it | 4.1 on average, 8.7 or more for one in ten, 18.9 at worst |
+| Choosing the fairest of the four stations for 4,000 random groups, using only hidden-destination estimates | Same choice as TfL's times 55% of the time; the longest journey was 2.5 minutes worse on average, 8 or more for one group in ten |
+
+- Weekday 09:00 arrival only. There is no data on evenings, weekends or last trains.
+- National Rail is not in the model, so places that depend on it, such as Clapham Junction and Lewisham, read slow. The page says so when it applies.
+- It suggests stations, not venues.
+
+To rebuild: `npm install --no-save tfl-ts@2.19.0 h3-js@4`, then `node build_fairground.mjs` (about 25 seconds, no TfL key). `tests/fairground_browser.cjs` drives the page with Playwright and is not part of CI.
+
 ## Files
 
 There is no server. The page is `index.html` plus pre-built JSON in `data/`: `base.json` (stations and district shapes, shared) and one `<destination>.json` per destination, fetched when you pick it. `shared.js` holds the scoring, ranking, wording and URL state as pure functions; `shared-ui.js` draws the shared view and is only fetched when you open it. There is no build step for the page.
@@ -94,6 +121,7 @@ If you have a `cache/geocode/` folder from before the postcode fix above, delete
 - Journey times, stations and zones: **Powered by TfL Open Data**, used under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Contains OS data &copy; Crown copyright and database rights.
 - Map data and tiles &copy; [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Reverse geocoding by OpenStreetMap Nominatim.
 - Postcode district outlines: [missinglink/uk-postcode-polygons](https://github.com/missinglink/uk-postcode-polygons).
+- Fair Ground: river outline from Office for National Statistics boundaries, OGL v3.0; station order via [tfl-ts](https://www.npmjs.com/package/tfl-ts), MIT; Shrikhand and Figtree typefaces, SIL Open Font License.
 - Map rendering: [Leaflet](https://leafletjs.com).
 
 ## Licence

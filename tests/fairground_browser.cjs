@@ -66,7 +66,8 @@ const URL_ = process.env.URL || "http://localhost:8123/fairground.html";
     run("reduced motion shows the answer at once", { ...desk, reducedMotion: "reduce" }, async p => {
       await p.goto(URL_ + AT); await p.waitForSelector("#answer:not([hidden])");
       assert.ok(!(await p.evaluate(() => document.body.classList.contains("racing"))));
-      assert.ok(await p.isVisible("#sign") && await p.isHidden("#clock") && await p.isHidden("#replay"));
+      await p.waitForSelector("#signName");
+      assert.ok(await p.isVisible("#signName") && await p.isHidden("#clock") && await p.isHidden("#replay"));
     }),
     run("fairest against least total, other places, and the way back", desk, async p => {
       await p.goto(URL_ + AT); await p.waitForSelector("#answer:not([hidden])");
