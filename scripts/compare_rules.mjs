@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { buildGraph, travel, rank, good, km, CLOSE } from "../fairground/core.js";
 import { plain } from "./plain.mjs";
 import { load, readBase } from "./stations.mjs";
-import { RAW, readRaw } from "./raw.mjs";
+import { LATER, RAW, readRaw } from "./raw.mjs";
 
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const FILE = arg("--net") || new URL("../data/fairground.json", import.meta.url);
@@ -35,14 +35,14 @@ const homes = plan.homes.filter(h => places.every(p => truth.has(`${h}>${p}`) &&
 console.log(`${homes.length} of ${plan.homes.length} homes have a time to all ${places.length} places. Straight line: ${line.a} min + ${line.b.toFixed(2)} a km.`);
 if (homes.length < 12) { console.log("Too few to judge."); process.exit(1); }
 
-const real = homes.map(h => places.map(p => truth.get(`${h}>${p}`)));
+const monday = homes.map(h => places.map(p => truth.get(`${h}>${p}`)));
 const fiveNet = plain(net, net.about.five), fiveGraph = buildGraph(fiveNet);
 const five = homes.map(h => { const t = travel(fiveGraph, idx.get(h)).minutes; return places.map(p => t[idx.get(p)]); });
 const model = homes.map(h => places.map(p => ours(h, p))), flat = homes.map(h => places.map(p => straight(h, p)));
 const away = homes.map(h => places.map(p => km(pos.get(h), pos.get(p))));
 
 const spread = es => { const a = es.map(Math.abs); return { n: a.length, mean: +mean(a).toFixed(1), ninety: +quant(a, 0.9).toFixed(1) }; };
-const over = (guess, keep) => spread(real.flatMap((r, i) => r.flatMap((m, j) => (keep(j) ? [guess[i][j] - m] : []))));
+const over = (guess, keep) => spread(monday.flatMap((r, i) => r.flatMap((m, j) => (keep(j) ? [guess[i][j] - m] : []))));
 const pairs = raw.filter(r => r.set === "pairs" && r.min !== null && ours(r.from, r.to) !== null);
 const minutes = { ours: over(model, () => true), oursHidden: over(model, j => j >= plan.places.length), line: over(flat, () => true), five: over(five, () => true),
   pairs: spread(pairs.map(r => ours(r.from, r.to) - r.min)), pairsLine: spread(pairs.map(r => straight(r.from, r.to) - r.min)) };
@@ -53,7 +53,7 @@ const random = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
 const everyone = homes.map((_, i) => i), SIZES = [["2 to 3", 2, 3], ["4 to 8", 4, 8], ["2 to 8", 2, 8]], GROUPS = 5000, WHAT = ["same", "near", "extra"];
 const pc = x => Math.round(100 * x), r1 = x => +x.toFixed(1), unit = { same: pc, near: pc, extra: r1 };
 
-function contest(offer) {
+function contest(offer, real = monday) {
   const cut = rows => rows.map(r => offer.map(j => r[j])), real_ = cut(real), model_ = cut(model), flat_ = cut(flat), five_ = cut(five), away_ = cut(away);
   const worst = (who, j) => Math.max(...who.map(i => real_[i][j])), pickBy = guess => who => rank(who.map(i => guess[i]))[0].station;
   const middle = who => { const lat = mean(who.map(i => pos.get(homes[i]).lat)), lng = mean(who.map(i => pos.get(homes[i]).lng));
@@ -114,7 +114,7 @@ const eight = contest(places.map((_, j) => j).slice(plan.places.length));
 // everyone in the group; then see how the page's pick would do.
 function everywhere(groups) {
   const all_ = homes.map(h => trips.get(idx.get(h)).minutes), n = net.stations.length;
-  const err = real.map((r, i) => r.map((m, j) => m - model[i][j]));
+  const err = monday.map((r, i) => r.map((m, j) => m - model[i][j]));
   let same = 0, near = 0, extra = 0;
   for (let g = 0; g < groups; g++) {
     const who = draw(2 + random(7), everyone), col = Array.from({ length: n }, () => random(places.length));
@@ -127,9 +127,36 @@ function everywhere(groups) {
 }
 const wide = everywhere(3000);
 console.log("\nestimate for choosing from every station:", wide);
-const minutesInside = pc(mean(real.flatMap((r, i) => r.map((m, j) => +(Math.abs(model[i][j] - m) <= net.about.apart.give)))));
+const minutesInside = pc(mean(monday.flatMap((r, i) => r.map((m, j) => +(Math.abs(model[i][j] - m) <= net.about.apart.give)))));
 console.log(`\nsingle journeys within ${net.about.apart.give} minutes: ${minutesInside}%`);
+
+// The same test when friends really meet: 16 of the 24 places, fixed before any of
+// these times were fetched. The model is the one above, which has only ever learned
+// Monday mornings. Monday is scored again on the same 16, to compare like with like.
+const evening = readRaw(all, LATER), later = evening && {};
+if (evening) {
+  const read = f => JSON.parse(readFileSync(new URL(f, import.meta.url), "utf8"));
+  const set = read("./tfl_plan_out_of_hours.json"), state = read("../data/raw/tfl-out-of-hours-state.json"), offer = [...set.places, ...set.hidden].map(p => places.indexOf(p));
+  if (set.homes.join() !== homes.join() || offer.includes(-1)) throw new Error("the two tests don't share their homes and places");
+  for (const day of ["friday", "saturday", "monday"]) {
+    const took = new Map(evening.filter(r => r.set === "matrix" && r.when === day && r.min !== null).map(r => [`${r.from}>${r.to}`, r.min]));
+    const real = day === "monday" ? monday : homes.map(h => places.map((p, j) => (offer.includes(j) ? took.get(`${h}>${p}`) : null)));
+    if (real.some(r => offer.some(j => !(r[j] > 0)))) throw new Error(`${day}: a test journey has no time`);
+    console.log(`\n===== ${day}: the ${offer.length} places fixed in advance =====`);
+    const { groups, verdict } = contest(offer, real), off = real.flatMap((r, i) => offer.map(j => r[j] - model[i][j]));
+    // Does the range the page prints for the longest journey, set on Monday, hold?
+    let inside = 0;
+    for (let g = 0; g < GROUPS; g++) {
+      const who = draw(2 + random(7), everyone), pick = rank(who.map(i => offer.map(j => model[i][j])))[0], [lo, hi] = main.groups[who.length < 4 ? 0 : 1].late;
+      const x = Math.max(...who.map(i => real[i][offer[pick.station]])) - pick.worst;
+      if (x >= lo && x <= hi) inside++;
+    }
+    later[day] = { ...(day === "monday" ? {} : { date: state.dates[day], closures: state.closures[day] }), minutes: { ...spread(off), bias: r1(mean(off)), inside: pc(mean(off.map(x => +(Math.abs(x) <= net.about.apart.give)))) },
+      longestInside: pc(inside / GROUPS), groups, verdict };
+    console.log(day, "minutes out", later[day].minutes, `longest journey inside the page's range ${later[day].longestInside}%`);
+  }
+}
 if (process.argv.includes("--write")) {
-  net.about.test = { homes: homes.length, places: places.length, hidden: plan.hidden.length, minutes, inside: minutesInside, fiveInside: pc(mean(real.flatMap((r, i) => r.map((m, j) => +(Math.abs(five[i][j] - m) <= net.about.apart.give))))), ...main, four, eight, wide };
+  net.about.test = { homes: homes.length, places: places.length, hidden: plan.hidden.length, minutes, inside: minutesInside, fiveInside: pc(mean(monday.flatMap((r, i) => r.map((m, j) => +(Math.abs(five[i][j] - m) <= net.about.apart.give))))), ...main, four, eight, wide, ...(later ? { later } : {}) };
   writeFileSync(FILE, JSON.stringify(net)); console.log("stored in", String(FILE));
 }

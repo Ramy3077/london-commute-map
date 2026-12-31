@@ -5,6 +5,7 @@ import { km } from "../fairground/core.js";
 import { bare, canon } from "./stations.mjs";
 
 export const RAW = new URL("../data/raw/tfl-journeys.jsonl", import.meta.url);
+export const LATER = new URL("../data/raw/tfl-out-of-hours.jsonl", import.meta.url);   // Friday evening, Saturday afternoon
 
 export function readRaw(net, file = RAW) {
   if (!existsSync(file)) return null;
@@ -24,7 +25,7 @@ export function readRaw(net, file = RAW) {
   }
   return rows.map(r => {
     const best = [...r.journeys].filter(j => j.min > 0).sort((a, b) => a.min - b.min)[0];
-    return { set: r.set, from: r.from, to: r.to, min: best ? best.min : null, trains: r.journeys.flatMap(j => j.legs)
+    return { set: r.set, when: r.when ?? "monday", from: r.from, to: r.to, min: best ? best.min : null, trains: r.journeys.flatMap(j => j.legs)
       .filter(l => l.via && l.min > 0).map(l => {
         const calls = [l.from, ...l.via, l.to].map(id => stops.get(id) ?? null).filter((x, i, a) => x && x !== a[i - 1]);
         return { mode: l.mode, line: l.line, min: l.min, calls, whole: !!stops.get(l.from) && !!stops.get(l.to) };
