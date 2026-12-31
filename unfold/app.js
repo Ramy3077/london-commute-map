@@ -1,7 +1,8 @@
-import { INK, PAPER, SHEET, Sheet, blend, describe, miles, mins, passage, pull, search, stateWeights, verdict } from "./core.js";
+import { PAPERS, REACH, Sheet, describe, miles, mins, motion, place, progress, reached, search, stateWeights, verdict, waveFor, weightsAt } from "./core.js";
 import { buildScene, frames } from "./scene.js";
 import { createRenderer } from "./gl.js";
-import { drawPlate, face, forgetWidths, letter } from "./plate.js";
+import { drawPlate, face, forgetWidths, letter, rehearse, strikeAll } from "./plate.js";
+import { clipFrames, sharing } from "./print.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -18,7 +19,7 @@ await document.fonts.load(face(16, 700)).catch(() => {});
 const sheet = new Sheet(data);
 const scene = buildScene(sheet, geo);
 const frame = frames(scene);
-const DUR = { fold: 2600, travel: 2800 };
+const DUR = { fold: 4200, travel: 3000, recolour: 1500 };
 
 // ---------- things that can be followed ----------
 
@@ -39,14 +40,22 @@ const away = (p, k) => Math.hypot((p.cx ?? p.x) - data.dests[k].x, (p.cy ?? p.y)
 
 // ---------- state ----------
 
+const h = new URLSearchParams(location.hash.slice(1));
+const rest = (dest, fold) => {
+  const colour = [0, 1, 2, 3].map((i) => +(i === dest));
+  return motion({ k: dest, refs: homes[dest].pos, rim: REACH * sheet.K, from: stateWeights(dest, fold), colour, foldFrom: fold, foldTo: fold });
+};
 const S = {
   dest: 0,
   fold: 0,
   weights: stateWeights(0, 0),
-  colour: [1, 0, 0, 0],
+  motion: rest(0, 0),
   follow: [],
+  demo: [],      // places the opening points at; they are not "followed"
   anim: null,
   tour: 0,
+  inked: 2,      // how far from the station the map has been printed; 2 is all of it
+  paper: ["day", "night"].includes(h.get("paper")) ? h.get("paper") : matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day",
 };
 
 const canvas = $("ink"), over = $("lettering"), octx = over.getContext("2d");
@@ -57,8 +66,14 @@ let view = null, queued = false;
 
 const styleFor = (pxPerKm) => {
   const z = Math.min(1, Math.max(0, (pxPerKm - 16) / 24));
-  return { edge: 0.9 + 0.5 * z, borough: 0.6 + 0.3 * z, ring: 1.7 + 1.5 * z, rail: 0.75 + 0.4 * z, station: 1.5 + 0.9 * z, type: 11.5 + 2 * z, riverInk: INK };
+  return { edge: 0.9 + 0.5 * z, borough: 0.6 + 0.3 * z, ring: 1.5 + 1.3 * z, rail: 0.75 + 0.45 * z, station: 1.5 + z };
 };
+
+// A window onto the sheet: `area` is where it must fit, in css pixels.
+function windowOn(width, height, dpr, area, extra) {
+  const scales = frame.map((f) => Math.min((area[2] - area[0]) / f.w, (area[3] - area[1]) / f.h));
+  return { width, height, dpr, area, scales, type: 11.5 + Math.min(2, Math.max(0, (Math.min(...scales) - 16) / 12)), offset: [(area[0] + area[2] - width) / 2, (area[1] + area[3] - height) / 2], ...extra };
+}
 
 function layout() {
   const el = $("map"), width = el.clientWidth, height = el.clientHeight;
@@ -66,12 +81,68 @@ function layout() {
   over.width = Math.round(width * dpr);
   over.height = Math.round(height * dpr);
   const wide = innerWidth > 900;
-  const left = wide ? 360 : 0, pad = wide ? 30 : 12;
-  const area = [left + pad, pad, width - pad, height - pad];
-  view = { width, height, dpr, area, offset: [(area[0] + area[2] - width) / 2, 0] };
-  view.scales = frame.map((f) => Math.min((area[2] - area[0]) / f.w, (area[3] - area[1]) / f.h));
+  const left = wide ? 360 : 0, pad = wide ? 34 : 13;
+  view = windowOn(width, height, dpr, [left + pad, pad - 4, width - pad, height - pad - 6], { air: wide ? 3 : 5 });
+  if (S.anim?.goals) S.anim.goals = plan(S.anim.motion);
+  warm();
   invalidate();
 }
+
+// Names are struck before they are needed, so the first move does not stutter.
+const idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(f, 60));
+let warming = 0;
+function warm() {
+  const mine = ++warming;
+  idle(() => {
+    if (mine !== warming) return;
+    const f = shot(rest(S.dest, 0), view, { sprites: view.dpr });
+    strikeAll(octx, f, [...labels, ...homes.map((p) => ({ ...p, text: p.name, big: true }))]);
+  });
+}
+
+// Everything a picture of the sheet needs, for one motion seen through one
+// window. The screen, the rehearsal, the poster and the film all come through here.
+function shot(m, v, more = {}) {
+  const who = more.who ?? v.who ?? S;
+  const weights = weightsAt(m, 0.5), t = m.clock, flying = t > 0 && t < 1;
+  const done = Math.min(Math.max(progress(m, 0.5), 0), 1), colour = m.colour.map((c, i) => c + (m.colourTo[i] - c) * done);
+  const lift = flying ? Math.sin(Math.PI * t) ** 2 * (m.quiet ? 0.3 : 1) : 0;
+  const centre = [0, 0];
+  let scale = 0;
+  weights.forEach((w, i) => {
+    centre[0] += w * (frame[i].x - m.refs[2 * i]);
+    centre[1] += w * (frame[i].y - m.refs[2 * i + 1]);
+    scale += w * v.scales[i];
+  });
+  // It breathes in before it goes.
+  if (flying && t < 0.24) scale *= 1 - (m.quiet ? 0 : 0.02) * Math.sin((Math.PI * t) / 0.24) ** 2;
+  const at = (pos, i = 0) => place(m, pos, i), fold = m.foldFrom + (m.foldTo - m.foldFrom) * done;
+  const cx = v.width / 2 + v.offset[0], cy = v.height / 2 + v.offset[1];
+  const to = ([x, y]) => [cx + (x - centre[0]) * scale, cy - (y - centre[1]) * scale];
+  // Minute numerals belong to a time map; each shows once its own ring has arrived.
+  const numerals = data.dests.flatMap((_, k) => {
+    if (m.from[k + 1] < 0.01 && m.to[k + 1] < 0.01) return [];
+    const b = bearing(k, who), first = k === m.k ? 0.72 : 0.9;
+    return b.on.map((n) => ({ m: n, angle: b.angle, origin: at(homes[k].pos), alpha: Math.min(Math.max((weightsAt(m, n / REACH)[k + 1] - first) / (0.98 - first), 0), 1) })).filter((n) => n.alpha > 0.01);
+  });
+  return {
+    ...v, motion: m, weights, colour, fold, done, lift, centre, scale, at, to, numerals, sheet, labels, unit: 1, bounds: v.bounds ?? v.area,
+    crest: { at: (1.7 * t - 0.25) / 0.7, high: flying ? (m.quiet ? 0.5 : 1) : 0 },
+    style: { ...styleFor(scale), type: v.type }, theme: PAPERS[who.paper], inked: 2,
+    station: homes.map((p, i) => ({ ...p, w: colour[i] })),
+    follow: [...who.follow.map((id) => ({ ...byId.get(id) })), ...who.demo.map((d) => ({ ...byId.get(d.id), grow: d.grow, loud: true }))]
+      .map((p) => ({ ...p, caption: progress(m, reached(m, p.pos)) * (m.foldTo - m.foldFrom) + m.foldFrom > 0.5 ? mins(timeOf(p, m.k)) : miles(away(p, m.k)) })),
+    ...more,
+  };
+}
+
+const STEPS = 41;
+const plan = (m) => rehearse(octx, (j) => shot({ ...m, clock: j / (STEPS - 1) }, view, { hidden: S.demo.length ? quietly : null }), STEPS);
+// A name starts to leave a little before it would be in the way.
+const goalAt = (goals, t) => {
+  const j = Math.min(Math.round(t * (STEPS - 1)), STEPS - 1);
+  return goals.map((g) => g[j] && g[Math.min(j + 1, STEPS - 1)] && g[Math.min(j + 2, STEPS - 1)]);
+};
 
 // If a device cannot keep up, the moving map is printed coarser and sharpens
 // again the moment it comes to rest. The lettering never drops.
@@ -91,12 +162,6 @@ function resolution(now) {
   return dpr;
 }
 
-function camera(weights) {
-  let x = 0, y = 0, s = 0;
-  weights.forEach((w, i) => { x += w * frame[i].x; y += w * frame[i].y; s += w * view.scales[i]; });
-  return { centre: [x, y], scale: s };
-}
-
 // The minute numerals run along whichever bearing keeps most of them on the
 // sheet and clear of the places being followed; due north when in doubt.
 const edgePos = scene.edge.pos, edgeN = scene.edge.count;
@@ -109,28 +174,23 @@ function onSheet(k, x, y) {
   }
   return inside;
 }
-let bearingKey = "", bearingNow = 0;
-function bearing() {
-  const key = `${S.dest}/${S.follow}`;
-  if (key === bearingKey) return bearingNow;
-  bearingKey = key;
-  const k = S.dest, busy = S.follow.map((id) => Math.atan2(byId.get(id).pos[2 + 2 * k], byId.get(id).pos[3 + 2 * k]));
-  let best = -Infinity;
+const bearings = new Map();
+function bearing(k, who) {
+  const ids = [...who.follow, ...who.demo.map((d) => d.id)], key = `${k}/${ids}`;
+  if (bearings.has(key)) return bearings.get(key);
+  const busy = ids.map((id) => Math.atan2(byId.get(id).pos[2 + 2 * k], byId.get(id).pos[3 + 2 * k]));
+  let best = -Infinity, angle = 0;
   for (let i = 0; i < 36; i++) {
     const a = ((i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI) / 18;
     let score = -Math.abs(a) * 0.9;
     for (const m of [10, 20, 30, 40, 50]) if (onSheet(k, Math.sin(a) * (m + 2) * sheet.K, Math.cos(a) * (m + 2) * sheet.K)) score += 1;
     for (const b of busy) if (Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.6) score -= 4;
     if (Math.abs(Math.abs(a) - Math.PI / 2) < 0.45) score -= 2; // the station's own name is there
-    if (score > best) { best = score; bearingNow = a; }
+    if (score > best) { best = score; angle = a; }
   }
-  bearingNow = { angle: bearingNow, on: [10, 20, 30, 40, 50, 60, 70].filter((m) => onSheet(k, Math.sin(bearingNow) * m * sheet.K, Math.cos(bearingNow) * m * sheet.K)) };
-  return bearingNow;
-}
-
-function captionFor(p) {
-  const k = S.dest;
-  return S.fold > 0.5 ? mins(timeOf(p, k)) : `${miles(away(p, k))}`;
+  const b = { angle, on: [10, 20, 30, 40, 50, 60, 70].filter((m) => onSheet(k, Math.sin(angle) * m * sheet.K, Math.cos(angle) * m * sheet.K)) };
+  bearings.set(key, b);
+  return b;
 }
 
 function invalidate() {
@@ -140,60 +200,81 @@ function invalidate() {
   }
 }
 
+// While the opening points at two places, the small names keep out of the way.
+const quietly = (l) => l.rank >= 12;
+const glide = new Map();
+let last = 0, busy = false, first = true, scrub = 0;
 function tick(now) {
   queued = false;
+  const dt = busy ? Math.min(Math.max(now - last, 1), 50) : 16;
+  last = now;
   const a = S.anim;
   if (a) {
-    a.start ??= now;
-    const t = Math.min((now - a.start) / a.ms, 1), s = pull(t);
-    S.weights = passage(a.from.weights, a.to.weights, s);
-    S.fold = a.from.fold + (a.to.fold - a.from.fold) * s;
-    const c = Math.min(Math.max(s, 0), 1);
-    S.colour = a.from.colour.map((v, i) => v + (a.to.colour[i] - v) * c);
-    if (t === 1) {
-      S.anim = null;
-      Object.assign(S, a.to);
-      a.done?.();
+    a.last ??= now;
+    const gone = Math.min(now - a.last, 100);
+    a.last = now;
+    if (a.closing) {
+      a.motion.even = Math.min(a.motion.even + gone / 220, 1);
+      if (a.motion.even === 1) launch(a);
+    } else {
+      a.motion.clock = Math.min(Math.max(a.motion.clock + (a.dir * gone) / a.ms, 0), 1);
     }
-    reflect();
+    S.motion = a.motion;
+    if (!a.closing && a.motion.clock === (a.dir > 0 ? 1 : 0)) {
+      S.anim = null;
+      S.motion = rest(a.to.dest, a.to.fold);
+    }
   }
-  const { centre, scale } = camera(S.weights);
-  const st = styleFor(scale);
-  const f = { ...view, dpr: resolution(now), weights: S.weights, colour: S.colour, centre, scale, style: st };
-  const cx = view.width / 2 + view.offset[0], cy = view.height / 2 + view.offset[1];
-  const to = ([x, y]) => [cx + (x - centre[0]) * scale, cy - (y - centre[1]) * scale];
+  const f = shot(S.motion, view, { dpr: resolution(now), inked: S.inked, sprites: view.dpr, glide, dt });
+  S.weights = f.weights;
+  S.colour = f.colour;
+  S.fold = S.anim ? f.fold : S.motion.foldTo;
+  if (a) reflect();
   if (draw) draw(f);
   else {
     flat.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
     flat.clearRect(0, 0, view.width, view.height);
-    drawPlate(flat, { ...f, scene, to, unit: 1 });
+    drawPlate(flat, { ...f, scene });
   }
   octx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
   octx.clearRect(0, 0, view.width, view.height);
-  const fading = letter(octx, {
-    ...f, sheet, to, unit: 1, fold: S.fold, labels, bounds: view.area,
-    station: homes.map((h, i) => ({ ...h, w: S.colour[i] })),
-    follow: S.follow.map((id) => ({ ...byId.get(id), caption: captionFor(byId.get(id)) })),
-    bearing: bearing(), moving: !!S.anim,
-    travelling: S.colour.every((c) => c < 0.98), settle: calm.matches || !S.anim && !tick.fading && tick.first,
+  busy = letter(octx, {
+    ...f, moving: !!S.anim || now < scrub, settle: calm.matches || first,
+    goal: S.anim?.goals && !S.anim.closing ? goalAt(S.anim.goals, S.motion.clock) : null,
+    hidden: S.inked < 1.5 ? (l) => S.inked < reached(S.motion, l.pos) + 0.25 : S.demo.length ? quietly : null,
   });
-  tick.first = false;
-  tick.fading = fading;
-  if (S.anim || fading) invalidate();
+  first = false;
+  if (S.anim || busy || now < scrub) { busy = true; invalidate(); }
+  if (a && !S.anim) a.done?.();
+  if (!S.anim) hang();
 }
-tick.first = true;
+
+// Set a new motion going from wherever the sheet is now.
+function launch(a) {
+  const from = weightsAt(S.motion, 0.5), target = rest(a.to.dest, a.to.fold), wave = waveFor(from, target.from, a.to.dest);
+  a.motion = motion({ ...target, ...wave, clock: 0, from, to: target.from, colour: S.colour, colourTo: target.colour, foldFrom: S.fold, foldTo: a.to.fold, quiet: wave.lag === 1 });
+  a.ms ??= wave.lag === 1 ? DUR.recolour : wave.lag === 0.2 ? DUR.travel : DUR.fold;
+  a.closing = false;
+  a.goals = plan(a.motion);
+}
 
 function go({ dest = S.anim?.to.dest ?? S.dest, fold = S.anim?.to.fold ?? S.fold, ms, done } = {}) {
-  const to = { dest, fold, weights: stateWeights(dest, fold), colour: [0, 1, 2, 3].map((i) => +(i === dest)) };
-  const travel = dest !== S.dest && fold > 0;
+  const was = S.anim, to = { dest, fold };
   S.dest = dest;
   if (calm.matches || ms === 0) {
     S.anim = null;
-    Object.assign(S, to);
+    S.motion = rest(dest, fold);
+    S.fold = fold;
+    S.weights = S.motion.from;
+    S.colour = S.motion.colour;
     reflect();
     done?.();
+  } else if (was && !was.closing && was.from.dest === dest && was.from.fold === fold) {
+    // A change of mind: the cloth goes back the way it came.
+    S.anim = { ...was, from: was.to, to, dir: -was.dir, done };
   } else {
-    S.anim = { from: { weights: S.weights, fold: S.fold, colour: S.colour }, to, ms: ms ?? (travel ? DUR.travel : DUR.fold), done };
+    S.anim = { from: { dest: S.motion.k, fold: S.fold }, to, ms, done, dir: 1, closing: !!was, motion: { ...S.motion } };
+    if (!was) launch(S.anim);
   }
   words();
   invalidate();
@@ -233,7 +314,8 @@ function words() {
   const h = new URLSearchParams({ from: data.dests[k].id });
   if (target > 0.5) h.set("in", "minutes");
   if (S.follow.length) h.set("follow", S.follow.join("~"));
-  history.replaceState(null, "", `#${h}`);
+  if (S.paper === "night") h.set("paper", "night");
+  if (!S.quiet) history.replaceState(null, "", `#${h}`);
 }
 
 function reading() {
@@ -260,6 +342,7 @@ function reading() {
 
 function follow(ids) {
   S.follow = ids;
+  if (S.anim?.goals && !S.anim.closing) S.anim.goals = plan(S.anim.motion);
   words();
   invalidate();
 }
@@ -287,15 +370,15 @@ document.querySelector(".table details").addEventListener("toggle", table);
 
 // ---------- controls ----------
 
-const stopTour = () => { S.tour++; };
+const stopTour = () => { S.tour++; endOpening(); };
 $("go").onclick = () => { stopTour(); go({ fold: (S.anim?.to.fold ?? S.fold) > 0.5 ? 0 : 1 }); };
 $("controls").onsubmit = (e) => e.preventDefault();
 $("fold").oninput = (e) => {
   stopTour();
   S.anim = null;
   S.fold = e.target.value / 100;
-  S.weights = stateWeights(S.dest, S.fold);
-  S.colour = [0, 1, 2, 3].map((i) => +(i === S.dest));
+  S.motion = rest(S.dest, S.fold);
+  scrub = performance.now() + 250;
   reflect();
   invalidate();
 };
@@ -369,13 +452,14 @@ q.onkeydown = (e) => {
 };
 
 // Tapping and stepping about on the map.
-const screenOf = (p) => {
-  const { centre, scale } = camera(S.weights), [x, y] = blend(p.pos, S.weights);
-  return [view.width / 2 + view.offset[0] + (x - centre[0]) * scale, view.height / 2 - (y - centre[1]) * scale];
+const projector = () => {
+  const f = shot(S.motion, view);
+  return (q) => f.to(f.at(q.pos));
 };
 $("map").onclick = (e) => {
   const r = $("map").getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   let best = null, bd = 46;
+  const screenOf = projector();
   for (const p of things) {
     const [x, y] = screenOf(p), d = Math.hypot(x - mx, y - my) + (p.kind === "station" ? 0 : 5);
     if (d < bd) { bd = d; best = p; }
@@ -388,7 +472,7 @@ $("map").onkeydown = (e) => {
   if (dir) {
     e.preventDefault();
     stopTour();
-    const here = S.follow.length ? byId.get(S.follow[0]) : null;
+    const screenOf = projector(), here = S.follow.length ? byId.get(S.follow[0]) : null;
     const [hx, hy] = here ? screenOf(here) : screenOf(homes[S.dest]);
     let best = null, bd = Infinity;
     for (const p of things) {
@@ -408,7 +492,8 @@ $("map").onkeydown = (e) => {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function play(f) {
-  const run = ++S.tour;
+  stopTour();
+  const run = S.tour;
   show();
   follow([]);
   go({ dest: f.dest, fold: 0, ms: S.fold < 0.05 && S.dest === f.dest ? 1 : 900 });
@@ -441,55 +526,68 @@ data.surprises.forEach((f) => {
   $("finds").append(li);
 });
 
-// ---------- the poster ----------
+// ---------- paper ----------
 
-// A3 at 290 dpi, kept under the 16.7 megapixels that phones allow a canvas.
-export function poster(width = 3400) {
-  const c = document.createElement("canvas"), W = 1000, H = 1414;
-  c.width = width;
-  c.height = Math.round((width * H) / W);
-  const x = c.getContext("2d"), z = width / W;
-  x.scale(z, z);
-  x.fillStyle = PAPER;
-  x.fillRect(0, 0, W, H);
-  const weights = S.weights, k = S.dest, m = 56, minutes = S.fold > 0.5;
-  let fx = 0, fy = 0, s = 0;
-  const top = 262, bottom = H - 150;
-  weights.forEach((w, i) => {
-    fx += w * frame[i].x;
-    fy += w * frame[i].y;
-    s += w * Math.min((W - 2 * m) / frame[i].w, (bottom - top) / frame[i].h);
-  });
-  const cy = (top + bottom) / 2, to = ([a, b]) => [W / 2 + (a - fx) * s, cy - (b - fy) * s];
-  const st = { ...styleFor(40), type: 12.5 };
-  drawPlate(x, { scene, weights, colour: S.colour, to, unit: 1, style: st, fine: true });
-  letter(x, {
-    bearing: bearing(), sheet, weights, colour: S.colour, fold: S.fold, to, unit: 1, style: st, scale: s, settle: true,
-    labels: labels.map((l) => ({ ...l, alpha: 0 })), bounds: [m / 2, top - 10, W - m / 2, bottom + 10],
-    station: homes.map((h, i) => ({ ...h, w: S.colour[i] })),
-    follow: S.follow.map((id) => ({ ...byId.get(id), caption: captionFor(byId.get(id)) })),
-  });
-  x.fillStyle = INK;
-  x.textAlign = "left";
-  x.textBaseline = "alphabetic";
-  x.letterSpacing = "-4px";
-  x.wordSpacing = "8px";
-  x.font = face(118, 800, "condensed");
-  x.fillText("London in", m - 5, 140);
-  x.font = face(118, 800, minutes ? "expanded" : "extra-condensed");
-  x.fillText(minutes ? "minutes" : "miles", m - 5, 236);
-  x.letterSpacing = x.wordSpacing = "0px";
-  x.font = face(17, 500, "normal");
-  const e = data.dests[k].error;
-  const say = minutes
-    ? [`Every place sits as far from ${short(k)}`, "as it takes to get there, door to desk,", "for nine on a Monday. Rings are ten minutes", `apart. Typical error, ${minuteish(e.median)}.`]
-    : [`Red ground is a short journey from`, `${short(k)}, green a long one,`, "whatever the distance.", ""];
-  say.forEach((t, i) => x.fillText(t, 610, 72 + i * 23));
-  x.font = face(10.5, 400, "normal");
-  ["Powered by TfL Open Data. Contains OS data © Crown copyright and database rights. River and borough edges: Office for National Statistics, Open Government Licence v3.0.",
-    "Rail alignments © OpenStreetMap contributors, ODbL, prepared by Oliver O’Brien. National Rail lines other than Thameslink are not drawn."]
-    .forEach((t, i) => x.fillText(t, m, H - 66 + i * 16));
-  return c;
+function setPaper(name) {
+  S.paper = name;
+  document.documentElement.dataset.paper = name;
+  document.querySelector('meta[name="theme-color"]').content = PAPERS[name].paper;
+  document.querySelector(`#papers input[value="${name}"]`).checked = true;
+  words();
+  warm();
+  invalidate();
+}
+$("papers").onchange = (e) => { stopTour(); setPaper(e.target.value); };
+
+// ---------- things to keep ----------
+
+// One extra printing press for pictures that are not the screen: the preview,
+// the poster and the film. It is made the first time it is wanted.
+let press = null;
+function print(v, m, more) {
+  if (!press) {
+    const c = document.createElement("canvas");
+    let d = null;
+    try { d = draw && createRenderer(c, scene); } catch { /* fall through to canvas */ }
+    press = { c, d, x: d ? null : c.getContext("2d") };
+  }
+  const w = Math.round(v.width * v.dpr), h = Math.round(v.height * v.dpr), f = shot(m, v, more);
+  if (press.c.width !== w || press.c.height !== h) { press.c.width = w; press.c.height = h; }
+  if (press.d) press.d(f);
+  else {
+    press.x.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+    press.x.clearRect(0, 0, v.width, v.height);
+    drawPlate(press.x, { ...f, scene, fine: v.dpr > 2 });
+  }
+  return { picture: press.c, f };
+}
+const { poster, clip } = sharing({ data, S, print, windowOn, rest, short, minuteish, labels, plan: (m, v) => rehearse(octx, (j) => shot({ ...m, clock: j / (STEPS - 1) }, v), STEPS), goalAt });
+
+// The poster hangs on the page as it would print, and follows the map above.
+const proof = $("proof");
+let hung = "", near = false, hanging = 0;
+function hang() {
+  clearTimeout(hanging);
+  if (!near || S.anim) return;
+  hanging = setTimeout(() => {
+    const key = `${S.dest}/${S.fold}/${S.follow}/${S.paper}`;
+    if (S.anim || key === hung) return;
+    hung = key;
+    const c = poster(Math.min(Math.round(proof.clientWidth * Math.min(devicePixelRatio || 1, 2)), 1400));
+    proof.width = c.width;
+    proof.height = c.height;
+    proof.getContext("2d").drawImage(c, 0, 0);
+    proof.setAttribute("aria-label", `The poster as it will print: London in ${S.fold > 0.5 ? "minutes" : "miles"} from ${short(S.dest)}, ${S.paper} paper`);
+  }, 120);
+}
+new IntersectionObserver((e) => { near = e.some((x) => x.isIntersecting); hang(); }, { rootMargin: "300px" }).observe(proof);
+
+const named = (ext) => `london-in-${S.fold > 0.5 ? "minutes" : "miles"}-${data.dests[S.dest].id}${S.paper === "night" ? "-night" : ""}.${ext}`;
+function save(url, name) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
 }
 
 $("poster").onclick = async () => {
@@ -497,28 +595,115 @@ $("poster").onclick = async () => {
   b.disabled = true;
   note.textContent = "Printing…";
   await wait(30);
-  const blob = await new Promise((r) => poster().toBlob(r, "image/png"));
+  const blob = await new Promise((r) => poster().toBlob(r, "image/png")).catch(() => null);
   b.disabled = false;
   if (!blob) {
     note.textContent = "This browser could not make an image that large.";
     return;
   }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `london-in-${S.fold > 0.5 ? "minutes" : "miles"}-${data.dests[S.dest].id}.png`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  const url = URL.createObjectURL(blob);
+  save(url, named("png"));
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
   note.textContent = `Saved, ${(blob.size / 1e6).toFixed(1)} MB.`;
 };
 
+let filmUrl = null;
+$("clip").onclick = async () => {
+  const b = $("clip"), note = $("clip-note"), out = $("film");
+  b.disabled = true;
+  try {
+    const name = `london-unfolds-${data.dests[S.dest].id}${S.paper === "night" ? "-night" : ""}`;
+    const blob = await clip((p) => {
+      const n = Math.round(p * 100);
+      if (n % 5 === 0) note.textContent = `Filming, ${n}%`;
+    });
+    if (filmUrl) URL.revokeObjectURL(filmUrl);
+    filmUrl = URL.createObjectURL(blob);
+    const ext = blob.type.includes("mp4") ? "mp4" : "webm", file = new File([blob], `${name}.${ext}`, { type: blob.type.split(";")[0] });
+    out.querySelector("video").src = filmUrl;
+    out.hidden = false;
+    $("film-save").onclick = () => save(filmUrl, file.name);
+    $("film-share").hidden = !navigator.canShare?.({ files: [file] });
+    $("film-share").onclick = () => navigator.share({ files: [file], title: "London in minutes" }).catch(() => {});
+    note.textContent = `Ready, ${(clipFrames / 30).toFixed(0)} seconds, ${(blob.size / 1e6).toFixed(1)} MB. It loops.`;
+    $("film-save").focus({ preventScroll: true });
+  } catch (e) {
+    console.warn(e);
+    note.textContent = "This browser cannot make a film. The poster still works.";
+  }
+  b.disabled = false;
+};
+
+// ---------- the first ten seconds ----------
+
+// The ink runs out from the station; two places are pointed at, one twice as
+// far as the other; then the sheet is pulled, and the far one lands nearer.
+// Any touch, key or click hands over at once.
+let handOver = null;
+function endOpening() { handOver?.(); }
+function ease(ms, step) {
+  return new Promise((r) => {
+    let t0 = null;
+    const f = (now) => {
+      t0 ??= now;
+      const t = Math.min((now - t0) / ms, 1);
+      if (step(t) === false) return r();
+      invalidate();
+      if (t < 1) requestAnimationFrame(f);
+      else r();
+    };
+    requestAnimationFrame(f);
+  });
+}
+async function opening() {
+  const body = document.body, pair = data.surprises.find((f) => f.kind === "farther-faster");
+  let live = true;
+  S.quiet = true;
+  S.inked = 0;
+  body.classList.add("opening");
+  const stop = () => {
+    if (!live) return;
+    live = false;
+    handOver = null;
+    S.inked = 2;
+    S.demo = [];
+    S.quiet = false;
+    body.classList.remove("opening");
+    for (const e of ["pointerdown", "keydown", "wheel"]) removeEventListener(e, stop, true);
+    words();
+    invalidate();
+  };
+  handOver = stop;
+  for (const e of ["pointerdown", "keydown", "wheel"]) addEventListener(e, stop, { capture: true, passive: true });
+  const smooth = (t) => t * t * (3 - 2 * t);
+  await ease(1700, (t) => { if (!live) return false; S.inked = 1.5 * smooth(t); });
+  if (!live) return;
+  S.inked = 2;
+  S.demo = pair.places.map((id) => ({ id, grow: 0 }));
+  await ease(900, (t) => { if (!live) return false; S.demo.forEach((d, i) => { d.grow = smooth(Math.min(Math.max(t * 1.35 - i * 0.35, 0), 1)); }); });
+  await wait(900);
+  if (!live) return;
+  go({ dest: pair.dest, fold: 1 });
+  body.classList.remove("opening");
+  await wait(DUR.fold + 2600);
+  if (!live) return;
+  await ease(500, (t) => { if (!live) return false; S.demo.forEach((d) => { d.grow = 1 - smooth(t); }); });
+  if (!live) return;
+  stop();
+  $("go").classList.add("yours");
+}
+
 // ---------- start ----------
 
-const h = new URLSearchParams(location.hash.slice(1));
 const start = Math.max(0, data.dests.findIndex((d) => d.id === h.get("from")));
 S.follow = (h.get("follow") ?? "").split("~").filter((id) => byId.has(id)).slice(0, 2);
+const curtain = !location.hash && !calm.matches;
+S.quiet = curtain;
 layout();
+setPaper(S.paper);
 go({ dest: start, fold: h.get("in") === "minutes" ? 1 : 0, ms: 0 });
+if (curtain) opening();
 new ResizeObserver(() => { layout(); }).observe($("map"));
-document.fonts.ready.then(() => { forgetWidths(); invalidate(); });
+document.fonts.ready.then(() => { forgetWidths(); warm(); invalidate(); });
 canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); location.reload(); });
-window.unfold = { S, go, follow, poster, view: () => view, SHEET };
+window.unfold = { S, go, follow, poster, clip, setPaper, view: () => view };
