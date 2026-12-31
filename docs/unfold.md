@@ -56,7 +56,7 @@
 ## Limits
 
 - Frame rate was not measured on a real graphics chip. In a container without one, script cost while unfolding was 0.8 ms a frame at laptop size (median) and 3.7 ms at phone size with the processor slowed four times, against a budget of 16.7 ms. Planning the names costs about 15 ms and 50 ms once, before a move begins. If a device falls behind, the moving map drops resolution until it comes to rest.
-- The film and the full-size poster were made in Chromium only. Safari and Firefox have not been tried.
+- The film was made in Chromium and in Firefox 162 on Linux, where H.264 High and Main reorder their frames and Baseline is used instead. Firefox's real-time recording works too, but drops frames on a slow device. WebKitGTK, which has no H.264 encoder here, cannot make a film and says so. Safari itself, macOS or iOS, has not been tried.
 - A smooth sheet passing every check on a 100 m grid is strong evidence against folds, not a proof between grid points.
 - Interrupted journeys are tested on the worst cases found in a random scan of 3,240 moments, none of which folded. That is a sample, not every path.
 - National Rail lines other than Thameslink are not drawn, which leaves the south-east looking emptier than it is.
