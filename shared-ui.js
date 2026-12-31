@@ -5,7 +5,7 @@ import {
   BUDGET_MAX, coverage, duration, EXTRA, explain, HOMES, isTime, LIMIT, MAX_DAYS, MAX_PEOPLE, MAX_PINS, rankAreas,
   sharedHash, SOLD, splitText, strayText, tradeText, tripTime,
 } from "./shared.js";
-import { costNote, figure, nearestText, outText, readBudget, shareText } from "./home.js";
+import { costNote, figure, justOver, justOverText, nearestText, outText, readBudget, shareText } from "./home.js";
 import {
   classes, DEFAULT_WEIGHTS, formatValue, MAX_WEIGHT, minWeight, seatShare, steadyText, WEIGHT_WORDS, whyText,
 } from "./mix.js";
@@ -316,7 +316,7 @@ export function createShared(ctx) {
   function drawHeed() {
     const { rank, weights, budget } = self.state, weighed = LAYERS.filter(l => rank === "mix" && weights[l.id] > 0);
     $("weighNote").textContent = shorts(weighed.filter(l => FOLDED.includes(l.id)));
-    $("heed").textContent = [...new Set([costNote(rank, weights, budget, costLayer()), ...[...weighed, byLayer()].map(l => l?.short)])].filter(Boolean).join(" ");
+    $("heed").textContent = [...new Set([costNote(rank, weights, budget, costLayer()), ...[...weighed, byLayer()].map(l => l?.short), result.ranked.length ? justOverText(result.excluded.filter(a => justOver(a, budget)).length) : ""])].filter(Boolean).join(" ");
   }
   const lowerFirst = t => t.replace(/^[A-Z](?=[a-z]+\b)/, c => c.toLowerCase());   // but not "TfL"
   function drawBy() {
@@ -436,7 +436,8 @@ export function createShared(ctx) {
     box.innerHTML = n ? ranked.slice(0, shown).map(card).join("") + (left > 0 ? `<button class="mini more" id="more">Show ${Math.min(PAGE, left)} more</button>` : "")
       : `<p class="loading-msg">${!result.excluded.length && !unplaced.length ? "Nowhere on the map has a direct ride for everyone. Try All routes."
         : result.excluded.length ? nearestText(closest) : "Nowhere has figures for everything you set."}</p>`;
-    const gone = result.excluded.filter(a => !a.outs.some(o => o.why === "central")), central = result.excluded.length - gone.length;
+    const near = a => justOver(a, self.state.budget);
+    const gone = result.excluded.filter(a => !a.outs.some(o => o.why === "central")).sort((a, b) => near(b) - near(a)), central = result.excluded.length - gone.length;
     $("after").innerHTML = (gone.length ? `<details class="aside"><summary>${gone.length} dropped out, and why</summary>
         ${gone.map(a => `<p><b>${esc(a.name)} ${esc(areaOf(a.code).label)}.</b> ${esc(why(a))}</p>`).join("")}${central ? `<p>The ${central} City and West End districts you left out are not listed here.</p>` : ""}</details>` : "")
       + (unplaced.length ? `<details class="aside"><summary>${unplaced.length} not placed: no figure for something you set</summary>
