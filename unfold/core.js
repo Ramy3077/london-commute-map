@@ -67,15 +67,14 @@ export const blend = (pos, w, i = 0) => {
 
 // ---------- choreography ----------
 
-// A slow lift, a long pull, then two per cent too far and back: paper, not
-// rubber. The overshoot is inside the range the build checks for folds.
-export function pull(t) {
+// How one point of the cloth moves, 0 to 1: it is drawn back a little (`lead`),
+// pulled, carried slightly too far (`over`) and swings back to rest.
+export function pull(t, lead = 0, over = 0.02) {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
-  const g = Math.min(t / 0.8, 1);
-  const s = g * g * g * (g * (g * 6 - 15) + 10);
-  const tail = Math.max((t - 0.62) / 0.38, 0);
-  return s + 0.02 * Math.sin(Math.PI * tail) * Math.sin(Math.PI * tail);
+  const g = Math.min(Math.max((t - 0.08) / 0.64, 0), 1), r = Math.max((t - 0.6) / 0.4, 0);
+  const s = g * g * g * (g * (g * 6 - 15) + 10) + 1.3 * over * Math.sin(2 * Math.PI * r) * (1 - r);
+  return t < 0.2 ? s - lead * Math.sin((Math.PI * t) / 0.2) ** 2 : s;
 }
 
 export const stateWeights = (dest, fold) => {
@@ -89,20 +88,58 @@ export const stateWeights = (dest, fold) => {
 // middle does not. BREATH is how far.
 export const BREATH = 0.6;
 
-export function passage(from, to, s) {
-  const both = from.some((v, i) => i > 0 && v > 0.01 && to[i] < 0.01) && to.some((v, i) => i > 0 && v > 0.01);
-  const h = both ? BREATH : 0;
+const timed = (w) => w.some((v, i) => i > 0 && v > 0.01);
+const changes = (from, to) => timed(from) && timed(to) && from.some((v, i) => i > 0 && v > 0.01 && to[i] < 0.01);
+export function passage(from, to, s, h = changes(from, to) ? BREATH : 0) {
   const a = (1 - s) * (1 - s), m = 2 * s * (1 - s), b = s * s;
   return from.map((v, i) => a * v + b * to[i] + m * ((1 - h) * (v + to[i]) / 2 + (i === 0 ? h : 0)));
+}
+
+// A motion is the whole sheet on its way from one set of weights to another.
+// The pull starts at station `k` and travels outwards: a point `tau` of the way
+// to the rim starts `lag` x tau late. Its `clock` runs from 0 to 1. `even`
+// closes the wave up again when a journey is interrupted.
+//
+// The limits here are measured, not chosen by eye: a longer lag folds the
+// sheet between two time maps. tests/unfold_core.test.mjs holds them.
+export const REACH = 75; // minutes at which the wave counts as arrived
+export const WAVES = {
+  fold: { lag: 0.7, lead: 0.025, over: 0.02, breath: 0 },
+  back: { lag: 0.7, lead: 0, over: 0.02, breath: 0 },
+  travel: { lag: 0.2, lead: 0, over: 0.01, breath: BREATH },
+  mixed: { lag: 0.2, lead: 0, over: 0.01, breath: 0 }, // some other station's map is still in the cloth
+  recolour: { lag: 1, lead: 0, over: 0, breath: 0 },
+};
+export const waveFor = (from, to, k) => {
+  if (from.every((v, i) => Math.abs(v - to[i]) < 0.001)) return WAVES.recolour;
+  if (changes(from, to)) return WAVES.travel;
+  if ([from, to].some((w) => w.some((v, i) => i > 0 && i !== k + 1 && v > 0.01))) return WAVES.mixed;
+  return to[0] > from[0] ? WAVES.back : WAVES.fold;
+};
+
+// `refs` is where the station sits in each state; positions are taken from it,
+// so the station is the still point the cloth moves around.
+export const motion = (o) => ({ clock: 1, even: 0, lag: 0, lead: 0, over: 0, breath: 0, colourTo: o.colour, to: o.from, ...o });
+export const reached = (m, pos, i = 0) => Math.min(Math.hypot(pos[i + 2 + 2 * m.k], pos[i + 3 + 2 * m.k]) / m.rim, 1);
+export function progress(m, tau) {
+  const late = tau + (0.5 - tau) * m.even;
+  return pull(Math.min(Math.max(m.clock * (1 + m.lag) - m.lag * late, 0), 1), m.lead, m.over);
+}
+export const weightsAt = (m, tau) => passage(m.from, m.to, progress(m, tau), m.breath);
+export function place(m, pos, i = 0) {
+  const w = weightsAt(m, reached(m, pos, i));
+  let x = 0, y = 0;
+  for (let s = 0; s < STATES; s++) {
+    x += w[s] * (pos[i + 2 * s] - m.refs[2 * s]);
+    y += w[s] * (pos[i + 2 * s + 1] - m.refs[2 * s + 1]);
+  }
+  return [x, y];
 }
 
 // ---------- ink ----------
 
 // A split fountain: two inks loaded side by side and allowed to run together
 // on the roller. Minutes to the station decide where on the roller you are.
-export const PAPER = "#dfe6e1";
-export const SHEET = "#eef2ee";
-export const INK = "#10211f";
 export const FOUNTAIN = [
   [0, 0xf2, 0x3a, 0x17],
   [16, 0xe8, 0x35, 0x1c],
@@ -112,8 +149,23 @@ export const FOUNTAIN = [
   [75, 0x0a, 0x7a, 0x74],
 ];
 
-export function ink(t) {
-  const F = FOUNTAIN;
+
+// The same plate on two papers. `glow` is how brightly the stations are lit.
+export const PAPERS = {
+  day: {
+    paper: "#d9e1dc", sheet: "#f3f6f1", ink: "#10211f", river: "#10211f", wave: "#7fa39d", rail: "#10211f",
+    ring: "#f3f6f1", ringInk: 0.95,
+    shadow: "#1c3a36", dusk: "#6f938f", shade: 1.7, depth: 0.5, relief: 0.55, glow: 0, fountain: FOUNTAIN,
+  },
+  night: {
+    paper: "#0a1013", sheet: "#121c21", ink: "#edf2ea", river: "#03141b", wave: "#4fb0b3", rail: "#dfe8e0", ring: "#ffe6c4", ringInk: 0.62,
+    shadow: "#000000", dusk: "#101a24", shade: 1.5, depth: 0.85, relief: 0.5, glow: 0.5,
+    fountain: [[0, 0xff, 0x62, 0x2e], [16, 0xff, 0x4c, 0x30], [30, 0xc9, 0x3d, 0x55], [42, 0x83, 0x4c, 0x86], [54, 0x2f, 0x7f, 0x98], [75, 0x23, 0xa3, 0x96]],
+  },
+};
+export const PAPER = PAPERS.day.paper, SHEET = PAPERS.day.sheet, INK = PAPERS.day.ink;
+
+export function ink(t, F = FOUNTAIN) {
   if (t <= F[0][0]) return F[0].slice(1);
   for (let i = 1; i < F.length; i++) {
     if (t <= F[i][0]) {
@@ -147,6 +199,29 @@ export function placeLabels(items, bounds, slack = 3) {
     const inside = it.x >= bounds[0] && it.y >= bounds[1] && it.x + it.w <= bounds[2] && it.y + it.h <= bounds[3];
     const clear = inside && !taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
     if (clear) taken.push([it.x, it.y, it.x + it.w, it.y + it.h]);
+    return clear;
+  });
+}
+
+// Which names to show through a whole move, decided before it starts. `boxes[j]`
+// is every name's box at step j in order of importance (null: not wanted), and
+// `busy[j]` the space already taken. A name keeps only stretches in which it is
+// clear for at least `least` steps, so none blinks and none is ever run over.
+export function planLabels(boxes, busy, least = 6, slack = 2) {
+  const steps = boxes.length, n = boxes[0].length, taken = busy.map((b) => [...b]);
+  return Array.from({ length: n }, (_, i) => {
+    const clear = boxes.map((row, j) => {
+      const b = row[i];
+      return !!b && !taken[j].some((t) => b.x - slack < t.x + t.w && b.x + b.w + slack > t.x && b.y - slack < t.y + t.h && b.y + b.h + slack > t.y);
+    });
+    for (let j = 0; j < steps;) {
+      if (!clear[j]) { j++; continue; }
+      let e = j;
+      while (e < steps && clear[e]) e++;
+      if (e - j < least && e < steps) clear.fill(false, j, e);
+      j = e;
+    }
+    clear.forEach((ok, j) => { if (ok) taken[j].push(boxes[j][i]); });
     return clear;
   });
 }

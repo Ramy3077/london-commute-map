@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Sheet, blend, cover, describe, ink, miles, mins, passage, placeLabels, pull, search, stateWeights, verdict } from "../unfold/core.js";
+import { PAPERS, REACH, Sheet, blend, cover, describe, ink, miles, mins, motion, passage, place, placeLabels, planLabels, progress, pull, search, stateWeights, verdict, waveFor, weightsAt } from "../unfold/core.js";
 
 const data = JSON.parse(readFileSync(new URL("../data/unfold-warp.json", import.meta.url)));
 const sheet = new Sheet(data);
@@ -117,4 +117,77 @@ test("a find claims no more than its rule allows", () => {
   const b = P.get("EC4Y"), d = data.dests[0];
   assert.ok((Math.hypot(b.cx - d.x, b.cy - d.y) / b.t[0]) * 60 < data.surprises[2].kmh);
   assert.match(say.slowest, /at least two samples.*mile and a quarter/);
+});
+
+// ---------- the travelling wave ----------
+
+const time = (k) => stateWeights(k, 1), flat = stateWeights(0, 0);
+function journey(from, to, k, extra = {}) {
+  const d = data.dests[k];
+  return motion({ from, to, k, refs: sheet.locate(d.x, d.y).pos, rim: REACH * sheet.K, colour: [1, 0, 0, 0], clock: 0, ...waveFor(from, to, k), ...extra });
+}
+// Everything on a grid of N x N, once; then the smallest patch at any moment,
+// as a share of its size on the ground. Below zero the sheet has folded.
+const N = 180, [X0, Y0, X1, Y1] = data.rect, grid = [];
+for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) grid.push(sheet.locate(X0 + ((X1 - X0) * i) / N, Y0 + ((Y1 - Y0) * j) / N).pos);
+function smallest(m) {
+  const P = grid.map((p) => place(m, p)), cell = ((X1 - X0) / N) * ((Y1 - Y0) / N);
+  let least = Infinity;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const a = P[j * (N + 1) + i], b = P[j * (N + 1) + i + 1], c = P[(j + 1) * (N + 1) + i];
+    least = Math.min(least, ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / cell);
+  }
+  return least;
+}
+const clocks = Array.from({ length: 13 }, (_, i) => 0.08 + i * 0.075);
+
+for (let k = 0; k < 4; k++) {
+  test(`the wave never folds the sheet: ${data.dests[k].name}, out, back and from every other station`, () => {
+    const ways = [journey(flat, time(k), k), journey(time(k), flat, k)];
+    for (let a = 0; a < 4; a++) if (a !== k) ways.push(journey(time(a), time(k), k));
+    for (const m of ways) for (const clock of clocks) {
+      const s = smallest({ ...m, clock });
+      assert.ok(s > 0.02, `${m.from} to ${m.to} at ${clock.toFixed(2)}: ${s.toFixed(3)}`);
+    }
+  });
+}
+
+test("a journey broken off and sent elsewhere does not fold either", () => {
+  // The two worst cases found by scanning 1,600 random ones.
+  for (const [a, b, kb, clock, c, kc] of [[time(0), time(3), 3, 0.58, flat, 0], [flat, time(2), 2, 0.89, flat, 0], [flat, time(1), 1, 0.45, time(3), 3]]) {
+    const first = journey(a, b, kb, { clock });
+    for (const even of [0.5, 1]) assert.ok(smallest({ ...first, even }) > 0);
+    const second = journey(weightsAt(first, 0.5), c, kc);
+    for (const t of clocks) assert.ok(smallest({ ...second, clock: t }) > 0, `${b} then ${c} at ${t}`);
+  }
+});
+
+test("the wave starts at the station, ends everywhere, and leaves the map as published", () => {
+  const m = journey(flat, time(2), 2);
+  assert.ok(progress({ ...m, clock: 0.3 }, 0) > progress({ ...m, clock: 0.3 }, 0.5) + 0.2);
+  for (const p of data.places) {
+    const { pos } = sheet.locate(p.x, p.y);
+    const [x, y] = place({ ...m, clock: 1 }, pos), home = sheet.locate(data.dests[2].x, data.dests[2].y).pos;
+    assert.ok(Math.hypot(x - (pos[6] - home[6]), y - (pos[7] - home[7])) < 1e-6);
+  }
+});
+
+test("a planned name is clear for as long as it shows, and never blinks", () => {
+  const box = (x) => ({ x, y: 0, w: 40, h: 12 });
+  // One name slides across another and off again; the lesser one gives way once.
+  const boxes = Array.from({ length: 40 }, (_, j) => [box(100), box(j * 6)]);
+  const [first, second] = planLabels(boxes, boxes.map(() => []), 7);
+  assert.ok(first.every(Boolean));
+  second.forEach((on, j) => { if (on) assert.ok(j * 6 + 40 <= 100 || j * 6 >= 140, String(j)); });
+  assert.equal(second.reduce((n, on, j) => n + (j > 0 && on !== second[j - 1]), 0), 2);
+  const brief = planLabels(Array.from({ length: 20 }, (_, j) => [j > 5 && j < 9 ? box(0) : null]), Array.from({ length: 20 }, () => []), 7);
+  assert.ok(brief[0].every((on) => !on));
+});
+
+test("both papers keep their lettering readable", () => {
+  const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const P of Object.values(PAPERS)) for (const under of [P.paper, P.sheet]) {
+    const [a, b] = [lum(P.ink), lum(under)].sort((x, y) => y - x);
+    assert.ok((a + 0.05) / (b + 0.05) > 7);
+  }
 });
