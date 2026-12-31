@@ -173,4 +173,7 @@ test("the published accuracy is the one the page prints", () => {
   assert.equal(fitted.n, 580); assert.equal(hidden.n, 580);
   assert.ok(hidden.mean > fitted.mean, "hidden error should be the worse, and it is the one shown");
   assert.ok(hidden.mean < 5 && choice.groups >= 1000);
+  // The page says the model picks no better than one fixed answer. If a new
+  // build changes that, the sentence in app.js has to change too.
+  assert.ok(choice.always.extra <= choice.extra, "about() in app.js says otherwise");
 });

@@ -67,6 +67,7 @@ They are **estimates**. `data/` has real TfL times to four stations only, so `bu
 | Error on the times it was fitted to | 3.0 minutes on average |
 | Error on a destination hidden from it | 4.1 on average, 8.7 or more for one in ten, 18.9 at worst |
 | Choosing the fairest of the four stations for 4,000 random groups, using only hidden-destination estimates | Same choice as TfL's times 55% of the time; the longest journey was 2.5 minutes worse on average, 8 or more for one group in ten |
+| The same choice made by always answering Liverpool Street | Same as TfL's times 62% of the time, 2.1 minutes worse on average: the model is no better at picking the single best of these four |
 
 - Weekday 09:00 arrival only. There is no data on evenings, weekends or last trains.
 - National Rail is not in the model, so places that depend on it, such as Clapham Junction and Lewisham, read slow. The page says so when it applies.
